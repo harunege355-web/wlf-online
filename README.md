@@ -1,5 +1,4 @@
-# WLF Career & Draft Online v14
+# WLF Career & Draft Online v15
 
-- 2D saha uzerinde pas/sut izleri ve genisleyen halka efektleri (pitchFxCanvas).
-- Gol, sakatlik ve kart anlarinda ekran sarsintisi (shake) ve kenar parlamasi (vignette).
-- Derbi maclarinda altin/mor glow ve sekmelerde yumusak gecis animasyonu.
+- 22 oyunculu 2D canli mac motoru (top fizigi, pas yaylari, baski shifti).
+- Kamera modlari (TV / Taktik / Top Takipli), Hava Durumu (Acik / Yagmurlu / Sisli) ve VAR/Baski HUD.

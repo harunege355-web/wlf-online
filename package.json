@@ -1,6 +1,6 @@
 {
   "name": "wlf-online",
-  "version": "14.0.0",
+  "version": "15.0.0",
   "description": "WLF Career & Draft Online v8 - Interactive XI picker with pitch map, crowd atmosphere & chant audio, Top-5 goal alerts, realistic OVR simulation",
   "main": "server.js",
   "scripts": {
