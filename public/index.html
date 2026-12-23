@@ -12,7 +12,7 @@
       <div class="eyebrow">MOD SEÇİMİ</div>
       <h1>Hangi Modu Oynuyorsunuz?</h1>
       <p class="muted">
-        <strong>Kariyer:</strong> 18 Süper Lig takımı, 34 hafta senkronize fikstür, golcü isimleri ve puan durumu.<br />
+        <strong>Kariyer:</strong> Kendi maçını kendi hızında yönet; diğer 8 maç arka planda akar ve goller sağ altta bildirim düşer.<br />
         <strong>Draft:</strong> Maks. 2 kişilik online oda, puan durumu yok, 3 tur koruma + oyuncu takası.
       </p>
 
@@ -24,9 +24,7 @@
       <div class="form-grid">
         <input id="playerNameInput" type="text" placeholder="Menajer adın (ör: Harun)" maxlength="20" />
         <input id="roomCodeInput" type="text" placeholder="Oda kodu (ör: LIG34)" maxlength="16" />
-        <select id="teamSelect">
-          <option value="">Takım seçin...</option>
-        </select>
+        <select id="teamSelect"><option value="">Takım seçin...</option></select>
       </div>
 
       <button id="joinBtn" class="btn btn-primary" disabled>Odaya Gir</button>
@@ -43,21 +41,49 @@
     </div>
     <div class="room-meta">
       <span id="weekBadge">Hafta: <strong>1 / 34</strong></span>
-      <button id="startWeekBtn" class="btn btn-accent">Haftayı Başlat (9 Maç)</button>
     </div>
   </header>
 
   <main id="careerView" class="layout">
     <section class="card">
       <div class="section-head">
-        <h2 id="liveWeekTitle">Hafta 1 — Senkronize Maçlar</h2>
-        <div class="tactics-inline">
-          <button class="btn btn-ghost" data-mentality="DEFENSIVE">Defansif</button>
-          <button class="btn btn-ghost active" data-mentality="BALANCED">Dengeli</button>
-          <button class="btn btn-ghost" data-mentality="OFFENSIVE">Hücum</button>
+        <h2 id="myMatchTitle">Hafta 1 — Senin Maçın</h2>
+        <div class="controls-row">
+          <button id="playPauseBtn" class="btn btn-accent" type="button">Başlat</button>
+          <button id="speedBtn" class="btn btn-ghost" type="button">1x</button>
+          <button id="instantSimBtn" class="btn btn-primary" type="button">Hızlı Bitir</button>
         </div>
       </div>
-      <div id="matchesGrid" class="matches-grid"></div>
+
+      <div class="scoreboard">
+        <div class="team-block">
+          <div id="homeName" class="team-name">EV SAHİBİ</div>
+          <div id="homeMent" class="pill">BALANCED</div>
+        </div>
+        <div class="score-center">
+          <div id="matchMin" class="minute-badge">00'</div>
+          <div id="matchScore" class="score-text">0 - 0</div>
+          <div id="matchXg" class="muted">xG: 0.00 - 0.00</div>
+        </div>
+        <div class="team-block right">
+          <div id="awayName" class="team-name">DEPLASMAN</div>
+          <div id="awayMent" class="pill">BALANCED</div>
+        </div>
+      </div>
+
+      <div class="tactics-bar">
+        <span class="muted">Mentalite:</span>
+        <button class="btn btn-ghost" data-mentality="DEFENSIVE">Defansif</button>
+        <button class="btn btn-ghost active" data-mentality="BALANCED">Dengeli</button>
+        <button class="btn btn-ghost" data-mentality="OFFENSIVE">Hücum</button>
+      </div>
+
+      <div class="events-box">
+        <h3>Maç Olayları (Golcü · Kart · Değişiklik)</h3>
+        <ul id="myEventsList" class="events-list">
+          <li class="muted">Maçı başlattığında olaylar burada akar.</li>
+        </ul>
+      </div>
     </section>
 
     <aside class="sidebar">
@@ -66,16 +92,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr>
-                <th>#</th>
-                <th>Takım</th>
-                <th>O</th>
-                <th>G</th>
-                <th>B</th>
-                <th>M</th>
-                <th>AV</th>
-                <th>P</th>
-              </tr>
+              <tr><th>#</th><th>Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>AV</th><th>P</th></tr>
             </thead>
             <tbody id="standingsBody"></tbody>
           </table>
@@ -100,13 +117,7 @@
         <h2>Online Draft Takas (3 Tur · Puan Durumu Yok)</h2>
         <span id="draftStatusBadge" class="pill">Tur 1 / 3 — Koruma</span>
       </div>
-      <p class="muted">
-        Her tur önce kendi kadrosundan <strong>1 oyuncu koru</strong> (rakip o oyuncuyu alırsa turu boş geçer),
-        ardından rakibin kadrosundan <strong>1 oyuncu seç</strong>.
-      </p>
-
       <div id="draftBoards" class="draft-grid"></div>
-
       <div class="events-box">
         <h3>Draft Geçmişi</h3>
         <ul id="draftHistory" class="feed-list"></ul>
@@ -120,6 +131,8 @@
       </section>
     </aside>
   </main>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="/app.js"></script>
 </body>

@@ -5,6 +5,12 @@ let myClientId = '';
 let myTeamId = '';
 let currentRoom = null;
 
+// Kendi maç simülasyon durumu
+let localMatch = null;
+let simTimer = null;
+let simSpeed = 1; // 1, 2, 4
+let isRunning = false;
+
 const lobbyModal = document.getElementById('lobbyModal');
 const modeCareerBtn = document.getElementById('modeCareerBtn');
 const modeDraftBtn = document.getElementById('modeDraftBtn');
@@ -13,11 +19,22 @@ const joinBtn = document.getElementById('joinBtn');
 const teamSelect = document.getElementById('teamSelect');
 const roomCodeInput = document.getElementById('roomCodeInput');
 const playerNameInput = document.getElementById('playerNameInput');
-const startWeekBtn = document.getElementById('startWeekBtn');
+const playPauseBtn = document.getElementById('playPauseBtn');
+const speedBtn = document.getElementById('speedBtn');
+const instantSimBtn = document.getElementById('instantSimBtn');
 
 function wsUrl() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}`;
+}
+
+function showGoalToast(payload) {
+  const stack = document.getElementById('toastStack');
+  const el = document.createElement('div');
+  el.className = 'toast-item';
+  el.innerHTML = `<strong>GOL! (H${payload.week} · ${payload.minute}')</strong><br/>${payload.scorer} — ${payload.matchLabel}`;
+  stack.prepend(el);
+  setTimeout(() => el.remove(), 4500);
 }
 
 function setMode(mode) {
@@ -44,60 +61,180 @@ function populateTeams(teams, lockedTeams = {}) {
   if (cur && !lockedTeams[cur]) teamSelect.value = cur;
 }
 
+function getMyWeekMatch(room) {
+  const weekNum = Math.min(34, room.currentWeek);
+  const weekObj = room.schedule[weekNum - 1];
+  if (!weekObj) return { weekNum, match: null, alreadyPlayed: false };
+  const tpl = weekObj.matches.find((m) => m.homeId === myTeamId || m.awayId === myTeamId);
+  if (!tpl) return { weekNum, match: null, alreadyPlayed: false };
+  const prog = (room.weekProgress && room.weekProgress[weekNum] && room.weekProgress[weekNum][tpl.id]) || null;
+  return { weekNum, match: prog || tpl, alreadyPlayed: Boolean(prog && prog.played) };
+}
+
+function pickScorer(squad) {
+  const outfield = squad.filter((p) => p.pos !== 'KL');
+  const pool = outfield.length ? outfield : squad;
+  const weighted = [];
+  for (const p of pool) {
+    const w = p.pos === 'FV' ? 5 : p.pos === 'OS' ? 3 : 1;
+    for (let i = 0; i < w; i++) weighted.push(p);
+  }
+  return weighted[Math.floor(Math.random() * weighted.length)];
+}
+
+function pickCardPlayer(squad) {
+  const pool = squad.filter((p) => p.pos !== 'KL');
+  const list = pool.length ? pool : squad;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function mentalityMod(m) {
+  if (m === 'OFFENSIVE') return { attack: 1.38, concede: 1.32 };
+  if (m === 'DEFENSIVE') return { attack: 0.72, concede: 0.68 };
+  return { attack: 1.0, concede: 1.0 };
+}
+
+function stepLocalMatch() {
+  if (!localMatch || localMatch.played || !currentRoom) return;
+  const teams = currentRoom.teams || teamsCache;
+  const homeTeam = teams.find((t) => t.id === localMatch.homeId);
+  const awayTeam = teams.find((t) => t.id === localMatch.awayId);
+  const homeSquad = currentRoom.squads[localMatch.homeId] || [];
+  const awaySquad = currentRoom.squads[localMatch.awayId] || [];
+
+  localMatch.minute = Math.min(90, (localMatch.minute || 0) + 2);
+  const hMod = mentalityMod(localMatch.homeMentality || 'BALANCED');
+  const aMod = mentalityMod(localMatch.awayMentality || 'BALANCED');
+  const hPow = (homeTeam?.power || 78) / 80;
+  const aPow = (awayTeam?.power || 78) / 80;
+
+  if (Math.random() < 0.15 * hPow * hMod.attack * aMod.concede) {
+    localMatch.homeShots += 1;
+    localMatch.homeXg = Number((localMatch.homeXg + 0.08 + Math.random() * 0.3).toFixed(2));
+    if (Math.random() < 0.35) {
+      const scorer = pickScorer(homeSquad);
+      localMatch.homeScore += 1;
+      localMatch.events.unshift({
+        minute: localMatch.minute,
+        type: 'GOAL',
+        player: scorer?.name || 'Oyuncu',
+        teamShort: homeTeam?.short || '',
+        text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${homeTeam?.short})`
+      });
+    }
+  }
+
+  if (Math.random() < 0.14 * aPow * aMod.attack * hMod.concede) {
+    localMatch.awayShots += 1;
+    localMatch.awayXg = Number((localMatch.awayXg + 0.08 + Math.random() * 0.28).toFixed(2));
+    if (Math.random() < 0.34) {
+      const scorer = pickScorer(awaySquad);
+      localMatch.awayScore += 1;
+      localMatch.events.unshift({
+        minute: localMatch.minute,
+        type: 'GOAL',
+        player: scorer?.name || 'Oyuncu',
+        teamShort: awayTeam?.short || '',
+        text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${awayTeam?.short})`
+      });
+    }
+  }
+
+  if (Math.random() < 0.05) {
+    const side = Math.random() < 0.5 ? 'home' : 'away';
+    const p = pickCardPlayer(side === 'home' ? homeSquad : awaySquad);
+    const isSub = localMatch.minute >= 58 && Math.random() < 0.45;
+    localMatch.events.unshift({
+      minute: localMatch.minute,
+      type: isSub ? 'SUB' : 'CARD',
+      text: isSub
+        ? `${localMatch.minute}' Değişiklik: ${p?.name || 'Oyuncu'} oyunda (${side === 'home' ? homeTeam?.short : awayTeam?.short})`
+        : `${localMatch.minute}' Sarı kart: ${p?.name || 'Oyuncu'} (${side === 'home' ? homeTeam?.short : awayTeam?.short})`
+    });
+  }
+
+  localMatch.events = localMatch.events.slice(0, 14);
+  renderMyMatchUI();
+
+  if (localMatch.minute >= 90) {
+    stopLocalTimer();
+    localMatch.played = true;
+    ws.send(
+      JSON.stringify({
+        type: 'submit_my_match',
+        week: localMatch.weekNum,
+        match: localMatch
+      })
+    );
+  }
+}
+
+function startLocalTimer() {
+  stopLocalTimer();
+  if (!localMatch || localMatch.played) return;
+  isRunning = true;
+  playPauseBtn.textContent = 'Duraklat';
+  const intervalMs = Math.max(180, Math.round(900 / simSpeed));
+  simTimer = setInterval(stepLocalMatch, intervalMs);
+}
+
+function stopLocalTimer() {
+  isRunning = false;
+  playPauseBtn.textContent = 'Başlat';
+  if (simTimer) {
+    clearInterval(simTimer);
+    simTimer = null;
+  }
+}
+
+function renderMyMatchUI() {
+  if (!currentRoom || !localMatch) return;
+  const teamMap = Object.fromEntries((currentRoom.teams || teamsCache).map((t) => [t.id, t]));
+  const h = teamMap[localMatch.homeId];
+  const a = teamMap[localMatch.awayId];
+
+  document.getElementById('myMatchTitle').textContent = `Hafta ${localMatch.weekNum} — Senin Maçın`;
+  document.getElementById('homeName').textContent = h?.name || localMatch.homeId;
+  document.getElementById('awayName').textContent = a?.name || localMatch.awayId;
+  document.getElementById('homeMent').textContent = localMatch.homeMentality || 'BALANCED';
+  document.getElementById('awayMent').textContent = localMatch.awayMentality || 'BALANCED';
+  document.getElementById('matchMin').textContent = `${String(localMatch.minute || 0).padStart(2, '0')}'`;
+  document.getElementById('matchScore').textContent = `${localMatch.homeScore} - ${localMatch.awayScore}`;
+  document.getElementById('matchXg').textContent = `xG: ${localMatch.homeXg.toFixed(2)} - ${localMatch.awayXg.toFixed(2)}`;
+
+  document.getElementById('myEventsList').innerHTML = (localMatch.events || []).length
+    ? localMatch.events.map((e) => `<li>${e.text}</li>`).join('')
+    : '<li class="muted">Maçı başlattığında olaylar burada akar.</li>';
+
+  playPauseBtn.disabled = Boolean(localMatch.played);
+  instantSimBtn.disabled = Boolean(localMatch.played);
+}
+
 function renderCareer(room) {
   document.getElementById('careerView').classList.remove('hidden');
   document.getElementById('draftView').classList.add('hidden');
-  document.getElementById('weekBadge').classList.remove('hidden');
-  startWeekBtn.classList.remove('hidden');
+  document.getElementById('weekBadge').innerHTML = `Hafta: <strong>${Math.min(34, room.currentWeek)} / 34</strong>`;
 
-  const activeWeek = room.liveWeek ? room.liveWeek.week : Math.min(34, room.currentWeek);
-  document.getElementById('weekBadge').innerHTML = `Hafta: <strong>${Math.min(34, activeWeek)} / 34</strong>`;
-  document.getElementById('liveWeekTitle').textContent = room.liveWeek
-    ? `Hafta ${room.liveWeek.week} — ${room.liveWeek.minute}' (${room.liveWeek.finished ? 'Bitti' : 'Canlı'})`
-    : `Hafta ${Math.min(34, room.currentWeek)} — 9 Maç Hazır`;
-
-  startWeekBtn.disabled = Boolean(room.liveWeek && room.liveWeek.active) || room.currentWeek > 34;
-
-  const weekObj = room.liveWeek || room.schedule[Math.min(33, room.currentWeek - 1)];
-  const matches = weekObj ? weekObj.matches : [];
-  const teamMap = Object.fromEntries((room.teams || teamsCache).map((t) => [t.id, t]));
-
-  document.getElementById('matchesGrid').innerHTML = matches
-    .map((m) => {
-      const h = teamMap[m.homeId]?.short || m.homeId;
-      const a = teamMap[m.awayId]?.short || m.awayId;
-      const evHtml = (m.events || [])
-        .slice(0, 4)
-        .map((e) => `<li>${e.text}</li>`)
-        .join('');
-      return `
-        <div class="match-box">
-          <div class="match-top">
-            <span>${h}</span>
-            <span class="match-score">${m.homeScore} - ${m.awayScore}</span>
-            <span>${a}</span>
-          </div>
-          <div class="muted">xG: ${m.homeXg.toFixed(2)} - ${m.awayXg.toFixed(2)}</div>
-          <ul class="match-events">${evHtml || '<li>Henüz olay yok</li>'}</ul>
-        </div>
-      `;
-    })
-    .join('');
+  const { weekNum, match, alreadyPlayed } = getMyWeekMatch(room);
+  if (match && (!localMatch || localMatch.id !== match.id || localMatch.weekNum !== weekNum || alreadyPlayed)) {
+    stopLocalTimer();
+    localMatch = {
+      ...match,
+      weekNum,
+      minute: alreadyPlayed ? 90 : (match.minute || 0),
+      played: alreadyPlayed,
+      events: match.events || []
+    };
+  }
+  renderMyMatchUI();
 
   document.getElementById('standingsBody').innerHTML = (room.standings || [])
     .map(
       (s, i) => `
       <tr>
-        <td>${i + 1}</td>
-        <td>${s.name}</td>
-        <td>${s.played}</td>
-        <td>${s.won}</td>
-        <td>${s.drawn}</td>
-        <td>${s.lost}</td>
-        <td>${s.gd}</td>
-        <td><strong>${s.pts}</strong></td>
-      </tr>
-    `
+        <td>${i + 1}</td><td>${s.name}</td><td>${s.played}</td><td>${s.won}</td>
+        <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gd}</td><td><strong>${s.pts}</strong></td>
+      </tr>`
     )
     .join('');
 
@@ -111,8 +248,7 @@ function renderCareer(room) {
             <div class="muted">€${p.highestBid}M ${p.highestBidderName ? '· ' + p.highestBidderName : ''}</div>
           </div>
           <button class="btn btn-ghost" onclick="placeBid('${p.id}', ${nextBid})">+€2M</button>
-        </div>
-      `;
+        </div>`;
     })
     .join('');
 
@@ -124,50 +260,29 @@ function renderCareer(room) {
 function renderDraft(room) {
   document.getElementById('careerView').classList.add('hidden');
   document.getElementById('draftView').classList.remove('hidden');
-  document.getElementById('weekBadge').classList.add('hidden');
-  startWeekBtn.classList.add('hidden');
+  document.getElementById('weekBadge').textContent = 'DRAFT MODU';
 
   const d = room.draft;
-  const phaseLabel = d.phase === 'DONE' ? 'Tamamlandı' : d.phase === 'PROTECT' ? 'Koruma Seçimi' : 'Takas Seçimi';
-  document.getElementById('draftStatusBadge').textContent = `Tur ${d.round} / ${d.maxRounds} — ${phaseLabel}`;
+  const label = d.phase === 'DONE' ? 'Tamamlandı' : d.phase === 'PROTECT' ? 'Koruma Seçimi' : 'Takas Seçimi';
+  document.getElementById('draftStatusBadge').textContent = `Tur ${d.round} / ${d.maxRounds} — ${label}`;
 
-  const slots = d.slots || [];
-  document.getElementById('draftBoards').innerHTML = slots
+  document.getElementById('draftBoards').innerHTML = (d.slots || [])
     .map((slot) => {
       const isMine = slot.clientId === myClientId;
       const rows = (slot.squad || [])
         .map((p) => {
-          let actionBtn = '';
-          if (d.phase === 'PROTECT' && isMine) {
-            actionBtn = `<button class="btn btn-accent" onclick="draftProtect('${p.id}')">Koru</button>`;
-          } else if (d.phase === 'PICK' && !isMine) {
-            actionBtn = `<button class="btn btn-primary" onclick="draftPick('${p.id}')">Al</button>`;
-          }
-          return `
-            <div class="squad-row">
-              <span><strong>${p.name}</strong> <span class="muted">(${p.pos} · ${p.ovr})</span></span>
-              ${actionBtn}
-            </div>
-          `;
+          let btn = '';
+          if (d.phase === 'PROTECT' && isMine) btn = `<button class="btn btn-accent" onclick="draftProtect('${p.id}')">Koru</button>`;
+          else if (d.phase === 'PICK' && !isMine) btn = `<button class="btn btn-primary" onclick="draftPick('${p.id}')">Al</button>`;
+          return `<div class="squad-row"><span><strong>${p.name}</strong> <span class="muted">(${p.pos} · ${p.ovr})</span></span>${btn}</div>`;
         })
         .join('');
-
-      return `
-        <div class="squad-card">
-          <h3>${slot.teamName} <span class="muted">(${slot.name})</span></h3>
-          ${rows || '<div class="muted">Oyuncu yok</div>'}
-        </div>
-      `;
+      return `<div class="squad-card"><h3>${slot.teamName} <span class="muted">(${slot.name})</span></h3>${rows}</div>`;
     })
     .join('');
 
-  document.getElementById('draftHistory').innerHTML = (d.history || [])
-    .map((h) => `<li>${h}</li>`)
-    .join('');
-
-  document.getElementById('draftFeedList').innerHTML = (room.feed || [])
-    .map((f) => `<li><strong>[${f.time}]</strong> ${f.text}</li>`)
-    .join('');
+  document.getElementById('draftHistory').innerHTML = (d.history || []).map((h) => `<li>${h}</li>`).join('');
+  document.getElementById('draftFeedList').innerHTML = (room.feed || []).map((f) => `<li><strong>[${f.time}]</strong> ${f.text}</li>`).join('');
 }
 
 function renderRoom(room) {
@@ -176,53 +291,51 @@ function renderRoom(room) {
   document.getElementById('hudRoom').textContent = room.code;
   document.getElementById('hudPlayers').textContent = `${room.players.length}/${room.maxPlayers}`;
   populateTeams(room.teams || teamsCache, room.lockedTeams || {});
-
   if (room.mode === 'DRAFT') renderDraft(room);
   else renderCareer(room);
 }
 
-function placeBid(playerId, amount) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({ type: 'place_bid', playerId, amount }));
-}
+playPauseBtn.addEventListener('click', () => {
+  if (isRunning) stopLocalTimer();
+  else startLocalTimer();
+});
 
-function draftProtect(playerId) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({ type: 'draft_protect', playerId }));
-}
+speedBtn.addEventListener('click', () => {
+  simSpeed = simSpeed === 1 ? 2 : simSpeed === 2 ? 4 : 1;
+  speedBtn.textContent = `${simSpeed}x`;
+  if (isRunning) startLocalTimer();
+});
 
-function draftPick(playerId) {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({ type: 'draft_pick', playerId }));
-}
-
-window.placeBid = placeBid;
-window.draftProtect = draftProtect;
-window.draftPick = draftPick;
+instantSimBtn.addEventListener('click', () => {
+  stopLocalTimer();
+  while (localMatch && !localMatch.played && localMatch.minute < 90) {
+    stepLocalMatch();
+  }
+});
 
 document.querySelectorAll('[data-mentality]').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('[data-mentality]').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    if (!currentRoom || !currentRoom.liveWeek || !ws || ws.readyState !== WebSocket.OPEN) return;
-    const myMatch = currentRoom.liveWeek.matches.find(
-      (m) => m.homeId === myTeamId || m.awayId === myTeamId
-    );
-    if (!myMatch) return;
-    ws.send(
-      JSON.stringify({
-        type: 'set_match_mentality',
-        matchId: myMatch.id,
-        mentality: btn.dataset.mentality
-      })
-    );
+    if (!localMatch || localMatch.played) return;
+    if (localMatch.homeId === myTeamId) localMatch.homeMentality = btn.dataset.mentality;
+    else if (localMatch.awayId === myTeamId) localMatch.awayMentality = btn.dataset.mentality;
+    renderMyMatchUI();
   });
 });
 
-startWeekBtn.addEventListener('click', () => {
-  if (!ws || ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({ type: 'start_week' }));
-});
+function placeBid(playerId, amount) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'place_bid', playerId, amount }));
+}
+function draftProtect(playerId) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'draft_protect', playerId }));
+}
+function draftPick(playerId) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'draft_pick', playerId }));
+}
+window.placeBid = placeBid;
+window.draftProtect = draftProtect;
+window.draftPick = draftPick;
 
 joinBtn.addEventListener('click', () => {
   const roomCode = roomCodeInput.value.trim().toUpperCase();
@@ -248,12 +361,11 @@ function connect() {
       myClientId = msg.clientId;
       teamsCache = msg.teams;
       populateTeams(teamsCache, currentRoom?.lockedTeams || {});
-    } else if (msg.type === 'joined' || msg.type === 'room_sync' || msg.type === 'week_start' || msg.type === 'week_end') {
+    } else if (msg.type === 'joined' || msg.type === 'room_sync') {
       if (msg.type === 'joined') lobbyModal.classList.add('hidden');
       renderRoom(msg.room);
-    } else if (msg.type === 'week_tick' && currentRoom) {
-      currentRoom.liveWeek = msg.liveWeek;
-      renderCareer(currentRoom);
+    } else if (msg.type === 'goal_toast') {
+      showGoalToast(msg);
     } else if (msg.type === 'error') {
       connStatus.textContent = msg.message;
     }
