@@ -1,5 +1,5 @@
-# WLF Career & Draft Online v13
+# WLF Career & Draft Online v14
 
-- Kiralama (maaş paylaşımı + satın alma opsiyonu) ve serbest oyuncu imza rolleri.
-- Sarı kart ceza sınırı (4 sarı = 1 maç ceza), form/kimya OVR etkisi ve sezon sonu ödül/yeni sezon geçişi.
-- Oda logları filtreleme ve JSON kayıt indirme/yükleme.
+- 2D saha uzerinde pas/sut izleri ve genisleyen halka efektleri (pitchFxCanvas).
+- Gol, sakatlik ve kart anlarinda ekran sarsintisi (shake) ve kenar parlamasi (vignette).
+- Derbi maclarinda altin/mor glow ve sekmelerde yumusak gecis animasyonu.

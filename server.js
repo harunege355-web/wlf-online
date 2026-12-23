@@ -1176,5 +1176,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`WLF Career & Draft Online v13 running on http://localhost:${PORT}`);
+  console.log(`WLF Career & Draft Online v14 running on http://localhost:${PORT}`);
 });
