@@ -1,7 +1,7 @@
 {
   "name": "wlf-online",
-  "version": "4.0.0",
-  "description": "WLF Career & Draft Online - Per-manager career match simulation with background league toasts and 2-player online draft swap mode",
+  "version": "5.0.0",
+  "description": "WLF Career & Draft Online v5 - Separate menus, live background goal toasts, pre-match pundit Q&A, touchline shouts, substitutions, goal animations",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

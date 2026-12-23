@@ -1,4 +1,5 @@
-# WLF Career & Draft Online v4
+# WLF Career & Draft Online v5
 
-- **Kariyer Modu:** Her menajer kendi maçını kendi ekranında (`Başlat`, `1x/2x/4x`, `Hızlı Bitir`, mentalite) yönetir; diğer 8 maç arka planda işlenir ve goller sağ altta küçük bildirim olarak düşer. 34 hafta senkronize fikstür ve puan durumu korunur.
-- **Draft Modu:** 2 kişilik online oda, puan durumu yok, 3 tur koruma + oyuncu takası.
+- **Ayrı Menüler:** Maç, Puan Durumu, Transfer ve Oda Logları üst barda ayrı sekmelerde.
+- **Canlı Arka Plan Ligi:** Diğer 8 maç sunucuda periyodik akar ve goller sağ altta bildirim olarak düşer.
+- **Detaylı Menajer Ekranı:** Maç öncesi yorumcu sorusu, saha kenarı talimatları (`Daha Hırslı Oynayın!`, `Önde Basın!`, `Sakin Kalın`), canlı oyuncu değişikliği (5 hak) ve gol/yenilen gol animasyonu.
