@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WLF Career &amp; Draft Online</title>
+  <title>WLF Career &amp; Draft Online v5</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -12,8 +12,8 @@
       <div class="eyebrow">MOD SEÇİMİ</div>
       <h1>Hangi Modu Oynuyorsunuz?</h1>
       <p class="muted">
-        <strong>Kariyer:</strong> Kendi maçını kendi hızında yönet; diğer 8 maç arka planda akar ve goller sağ altta bildirim düşer.<br />
-        <strong>Draft:</strong> Maks. 2 kişilik online oda, puan durumu yok, 3 tur koruma + oyuncu takası.
+        <strong>Kariyer:</strong> Maç öncesi basın soruları, canlı oyuncu değişikliği, saha kenarı talimatları, gol animasyonu ve ayrı menüler.<br />
+        <strong>Draft:</strong> Maks. 2 kişilik online oda, 3 tur koruma + oyuncu takası.
       </p>
 
       <div class="mode-switch">
@@ -22,7 +22,7 @@
       </div>
 
       <div class="form-grid">
-        <input id="playerNameInput" type="text" placeholder="Menajer adın (ör: Harun)" maxlength="20" />
+        <input id="playerNameInput" type="text" placeholder="Menajer adın (ör: Yusuf)" maxlength="20" />
         <input id="roomCodeInput" type="text" placeholder="Oda kodu (ör: LIG34)" maxlength="16" />
         <select id="teamSelect"><option value="">Takım seçin...</option></select>
       </div>
@@ -34,87 +34,126 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="badge-live">ONLINE</span>
+      <span class="badge-live">ONLINE v5</span>
       <strong id="hudMode">WLF</strong>
       <span>Oda: <strong id="hudRoom">-</strong></span>
       <span>Oyuncu: <strong id="hudPlayers">0</strong></span>
     </div>
+
+    <nav id="careerNav" class="nav-tabs">
+      <button class="nav-tab active" data-tab="match">Maç</button>
+      <button class="nav-tab" data-tab="standings">Puan Durumu</button>
+      <button class="nav-tab" data-tab="transfer">Transfer</button>
+      <button class="nav-tab" data-tab="feed">Oda Logları</button>
+    </nav>
+
     <div class="room-meta">
       <span id="weekBadge">Hafta: <strong>1 / 34</strong></span>
     </div>
   </header>
 
-  <main id="careerView" class="layout">
-    <section class="card">
-      <div class="section-head">
-        <h2 id="myMatchTitle">Hafta 1 — Senin Maçın</h2>
-        <div class="controls-row">
-          <button id="playPauseBtn" class="btn btn-accent" type="button">Başlat</button>
-          <button id="speedBtn" class="btn btn-ghost" type="button">1x</button>
-          <button id="instantSimBtn" class="btn btn-primary" type="button">Hızlı Bitir</button>
+  <main id="careerView" class="container">
+    <!-- MAÇ MENÜSÜ -->
+    <section id="tab-match" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <h2 id="myMatchTitle">Hafta 1 — Senin Maçın</h2>
+          <div class="controls-row">
+            <button id="pressBtn" class="btn btn-ghost" type="button">Basın Toplantısı</button>
+            <button id="playPauseBtn" class="btn btn-accent" type="button">Başlat</button>
+            <button id="speedBtn" class="btn btn-ghost" type="button">1x</button>
+            <button id="instantSimBtn" class="btn btn-primary" type="button">Hızlı Bitir</button>
+          </div>
         </div>
-      </div>
 
-      <div class="scoreboard">
-        <div class="team-block">
-          <div id="homeName" class="team-name">EV SAHİBİ</div>
-          <div id="homeMent" class="pill">BALANCED</div>
+        <div class="scoreboard">
+          <div class="team-block">
+            <div id="homeName" class="team-name">EV SAHİBİ</div>
+            <div id="homeMent" class="pill">BALANCED</div>
+          </div>
+          <div class="score-center">
+            <div id="matchMin" class="minute-badge">00'</div>
+            <div id="matchScore" class="score-text">0 - 0</div>
+            <div id="matchStats" class="muted">xG: 0.00 - 0.00 · Şut: 0 - 0 · Morale: 75</div>
+          </div>
+          <div class="team-block right">
+            <div id="awayName" class="team-name">DEPLASMAN</div>
+            <div id="awayMent" class="pill">BALANCED</div>
+          </div>
         </div>
-        <div class="score-center">
-          <div id="matchMin" class="minute-badge">00'</div>
-          <div id="matchScore" class="score-text">0 - 0</div>
-          <div id="matchXg" class="muted">xG: 0.00 - 0.00</div>
-        </div>
-        <div class="team-block right">
-          <div id="awayName" class="team-name">DEPLASMAN</div>
-          <div id="awayMent" class="pill">BALANCED</div>
-        </div>
-      </div>
 
-      <div class="tactics-bar">
-        <span class="muted">Mentalite:</span>
-        <button class="btn btn-ghost" data-mentality="DEFENSIVE">Defansif</button>
-        <button class="btn btn-ghost active" data-mentality="BALANCED">Dengeli</button>
-        <button class="btn btn-ghost" data-mentality="OFFENSIVE">Hücum</button>
-      </div>
+        <div class="tactics-grid">
+          <div class="tactics-bar">
+            <span class="muted">Mentalite:</span>
+            <button class="btn btn-ghost" data-mentality="DEFENSIVE">Defansif</button>
+            <button class="btn btn-ghost active" data-mentality="BALANCED">Dengeli</button>
+            <button class="btn btn-ghost" data-mentality="OFFENSIVE">Hücum</button>
+          </div>
+          <div class="tactics-bar">
+            <span class="muted">Saha Kenarı Talimatı:</span>
+            <button class="btn btn-shout" data-shout="PASSION">Daha Hırslı Oynayın!</button>
+            <button class="btn btn-shout" data-shout="PRESS">Önde Basın!</button>
+            <button class="btn btn-shout" data-shout="CALM">Sakin Kalın</button>
+          </div>
+        </div>
 
-      <div class="events-box">
-        <h3>Maç Olayları (Golcü · Kart · Değişiklik)</h3>
-        <ul id="myEventsList" class="events-list">
-          <li class="muted">Maçı başlattığında olaylar burada akar.</li>
-        </ul>
+        <div class="match-subgrid">
+          <div class="events-box">
+            <h3>Maç Olayları (Golcü · Kart · Değişiklik)</h3>
+            <ul id="myEventsList" class="events-list">
+              <li class="muted">Maç öncesi soruyu yanıtla veya maçı başlat.</li>
+            </ul>
+          </div>
+
+          <div class="events-box">
+            <h3>Oyuncu Değişikliği (Kadro)</h3>
+            <div class="sub-controls">
+              <select id="subOutSelect"></select>
+              <select id="subInSelect"></select>
+              <button id="subBtn" class="btn btn-accent" type="button">Değiştir</button>
+            </div>
+            <div id="subInfo" class="muted" style="margin-top:8px;">Kalan değişiklik hakkı: 5</div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <aside class="sidebar">
-      <section class="card">
-        <h3>Süper Lig Puan Durumu</h3>
+    <!-- PUAN DURUMU MENÜSÜ -->
+    <section id="tab-standings" class="tab-panel hidden">
+      <div class="card">
+        <h2>Süper Lig Puan Durumu (34 Hafta)</h2>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>#</th><th>Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>AV</th><th>P</th></tr>
+              <tr><th>#</th><th>Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>AG</th><th>YG</th><th>AV</th><th>P</th></tr>
             </thead>
             <tbody id="standingsBody"></tbody>
           </table>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="card">
-        <h3>Transfer Pazarı</h3>
+    <!-- TRANSFER MENÜSÜ -->
+    <section id="tab-transfer" class="tab-panel hidden">
+      <div class="card">
+        <h2>Transfer Pazarı</h2>
         <div id="marketList" class="market-list"></div>
-      </section>
+      </div>
+    </section>
 
-      <section class="card">
-        <h3>Oda Logları</h3>
+    <!-- ODA LOGLARI MENÜSÜ -->
+    <section id="tab-feed" class="tab-panel hidden">
+      <div class="card">
+        <h2>Oda Logları</h2>
         <ul id="feedList" class="feed-list"></ul>
-      </section>
-    </aside>
+      </div>
+    </section>
   </main>
 
-  <main id="draftView" class="layout hidden">
-    <section class="card">
+  <main id="draftView" class="container hidden">
+    <div class="card">
       <div class="section-head">
-        <h2>Online Draft Takas (3 Tur · Puan Durumu Yok)</h2>
+        <h2>Online Draft Takas (3 Tur)</h2>
         <span id="draftStatusBadge" class="pill">Tur 1 / 3 — Koruma</span>
       </div>
       <div id="draftBoards" class="draft-grid"></div>
@@ -122,16 +161,26 @@
         <h3>Draft Geçmişi</h3>
         <ul id="draftHistory" class="feed-list"></ul>
       </div>
-    </section>
-
-    <aside class="sidebar">
-      <section class="card">
-        <h3>Oda Logları</h3>
-        <ul id="draftFeedList" class="feed-list"></ul>
-      </section>
-    </aside>
+    </div>
   </main>
 
+  <!-- MAÇ ÖNCESİ YORUMCU SORUSU MODALI -->
+  <div id="pressModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="eyebrow">BASIN TOPLANTISI · MAÇ ÖNCESİ</div>
+      <h2 id="pressQuestion">Yorumcu soruyor...</h2>
+      <div id="pressOptions" class="press-options"></div>
+      <button id="closePressBtn" class="btn btn-primary" type="button">Maça Geç</button>
+    </div>
+  </div>
+
+  <!-- GOL / YENİLEN GOL ANİMASYONU -->
+  <div id="goalBanner" class="goal-banner hidden">
+    <div id="goalBannerTitle" class="goal-title">GOOOOOL!</div>
+    <div id="goalBannerSub" class="goal-sub">Oyuncu · 00'</div>
+  </div>
+
+  <!-- DİĞER MAÇLARIN SAĞ ALT BİLDİRİMLERİ -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
   <script src="/app.js"></script>

@@ -5,11 +5,31 @@ let myClientId = '';
 let myTeamId = '';
 let currentRoom = null;
 
-// Kendi maç simülasyon durumu
 let localMatch = null;
 let simTimer = null;
-let simSpeed = 1; // 1, 2, 4
+let simSpeed = 1;
 let isRunning = false;
+let morale = 75;
+let subsLeft = 5;
+let shoutBoost = { attack: 1.0, concede: 1.0 };
+let pressAskedForWeek = 0;
+
+const PRESS_QUESTIONS = [
+  {
+    q: 'Yorumcu: "Taraftar senden bu hafta agresif bir futbol bekliyor, planın ne?"',
+    opts: [
+      { label: 'Hücumla ezeceğiz! (Morale +8, Hücum +)', morale: 8, atk: 1.15, def: 1.12 },
+      { label: 'Dengeli kalıp hata yapmayalım. (Morale +4)', morale: 4, atk: 1.0, def: 1.0 }
+    ]
+  },
+  {
+    q: 'Yorumcu: "Rakip formda görünüyor, kadroda baskı hisseden var mı?"',
+    opts: [
+      { label: 'Bizim takım büyük maçların takımı. (Morale +6)', morale: 6, atk: 1.06, def: 0.96 },
+      { label: 'Savunma disiplinini önceleyeceğiz. (Defans +)', morale: 3, atk: 0.92, def: 0.85 }
+    ]
+  }
+];
 
 const lobbyModal = document.getElementById('lobbyModal');
 const modeCareerBtn = document.getElementById('modeCareerBtn');
@@ -22,6 +42,9 @@ const playerNameInput = document.getElementById('playerNameInput');
 const playPauseBtn = document.getElementById('playPauseBtn');
 const speedBtn = document.getElementById('speedBtn');
 const instantSimBtn = document.getElementById('instantSimBtn');
+const pressModal = document.getElementById('pressModal');
+const pressBtn = document.getElementById('pressBtn');
+const closePressBtn = document.getElementById('closePressBtn');
 
 function wsUrl() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -36,6 +59,26 @@ function showGoalToast(payload) {
   stack.prepend(el);
   setTimeout(() => el.remove(), 4500);
 }
+
+function showGoalAnimation(isConceded, scorer, minute) {
+  const banner = document.getElementById('goalBanner');
+  const title = document.getElementById('goalBannerTitle');
+  const sub = document.getElementById('goalBannerSub');
+  banner.classList.toggle('conceded', isConceded);
+  title.textContent = isConceded ? 'GOL YEDİK!' : 'GOOOOOL!';
+  sub.textContent = `${scorer} · ${minute}'`;
+  banner.classList.remove('hidden');
+  setTimeout(() => banner.classList.add('hidden'), 2200);
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${tabName}`));
+}
+
+document.querySelectorAll('.nav-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
 
 function setMode(mode) {
   selectedMode = mode;
@@ -105,10 +148,17 @@ function stepLocalMatch() {
   localMatch.minute = Math.min(90, (localMatch.minute || 0) + 2);
   const hMod = mentalityMod(localMatch.homeMentality || 'BALANCED');
   const aMod = mentalityMod(localMatch.awayMentality || 'BALANCED');
-  const hPow = (homeTeam?.power || 78) / 80;
-  const aPow = (awayTeam?.power || 78) / 80;
+  const isHomeMine = localMatch.homeId === myTeamId;
 
-  if (Math.random() < 0.15 * hPow * hMod.attack * aMod.concede) {
+  const myAtk = (isHomeMine ? hMod.attack : aMod.attack) * shoutBoost.attack * (0.85 + morale / 350);
+  const myDef = (isHomeMine ? hMod.concede : aMod.concede) * shoutBoost.concede;
+  const oppAtk = isHomeMine ? aMod.attack : hMod.attack;
+  const oppDef = isHomeMine ? aMod.concede : hMod.concede;
+
+  const hPow = ((homeTeam?.power || 78) / 80) * (isHomeMine ? myAtk : oppAtk);
+  const aPow = ((awayTeam?.power || 78) / 80) * (!isHomeMine ? myAtk : oppAtk);
+
+  if (Math.random() < 0.15 * hPow * (isHomeMine ? oppDef : myDef)) {
     localMatch.homeShots += 1;
     localMatch.homeXg = Number((localMatch.homeXg + 0.08 + Math.random() * 0.3).toFixed(2));
     if (Math.random() < 0.35) {
@@ -121,10 +171,11 @@ function stepLocalMatch() {
         teamShort: homeTeam?.short || '',
         text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${homeTeam?.short})`
       });
+      showGoalAnimation(!isHomeMine, scorer?.name || 'Oyuncu', localMatch.minute);
     }
   }
 
-  if (Math.random() < 0.14 * aPow * aMod.attack * hMod.concede) {
+  if (Math.random() < 0.14 * aPow * (!isHomeMine ? oppDef : myDef)) {
     localMatch.awayShots += 1;
     localMatch.awayXg = Number((localMatch.awayXg + 0.08 + Math.random() * 0.28).toFixed(2));
     if (Math.random() < 0.34) {
@@ -137,35 +188,27 @@ function stepLocalMatch() {
         teamShort: awayTeam?.short || '',
         text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${awayTeam?.short})`
       });
+      showGoalAnimation(isHomeMine, scorer?.name || 'Oyuncu', localMatch.minute);
     }
   }
 
   if (Math.random() < 0.05) {
     const side = Math.random() < 0.5 ? 'home' : 'away';
     const p = pickCardPlayer(side === 'home' ? homeSquad : awaySquad);
-    const isSub = localMatch.minute >= 58 && Math.random() < 0.45;
     localMatch.events.unshift({
       minute: localMatch.minute,
-      type: isSub ? 'SUB' : 'CARD',
-      text: isSub
-        ? `${localMatch.minute}' Değişiklik: ${p?.name || 'Oyuncu'} oyunda (${side === 'home' ? homeTeam?.short : awayTeam?.short})`
-        : `${localMatch.minute}' Sarı kart: ${p?.name || 'Oyuncu'} (${side === 'home' ? homeTeam?.short : awayTeam?.short})`
+      type: 'CARD',
+      text: `${localMatch.minute}' Sarı kart: ${p?.name || 'Oyuncu'} (${side === 'home' ? homeTeam?.short : awayTeam?.short})`
     });
   }
 
-  localMatch.events = localMatch.events.slice(0, 14);
+  localMatch.events = localMatch.events.slice(0, 16);
   renderMyMatchUI();
 
   if (localMatch.minute >= 90) {
     stopLocalTimer();
     localMatch.played = true;
-    ws.send(
-      JSON.stringify({
-        type: 'submit_my_match',
-        week: localMatch.weekNum,
-        match: localMatch
-      })
-    );
+    ws.send(JSON.stringify({ type: 'submit_my_match', week: localMatch.weekNum, match: localMatch }));
   }
 }
 
@@ -187,6 +230,19 @@ function stopLocalTimer() {
   }
 }
 
+function populateSubSelects() {
+  if (!currentRoom || !myTeamId) return;
+  const squad = currentRoom.squads[myTeamId] || [];
+  const outSel = document.getElementById('subOutSelect');
+  const inSel = document.getElementById('subInSelect');
+  outSel.innerHTML = squad.slice(0, 11).map((p) => `<option value="${p.id}">Çıkan: ${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
+  inSel.innerHTML = squad.slice(11).map((p) => `<option value="${p.id}">Giren: ${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
+  if (!inSel.innerHTML) {
+    inSel.innerHTML = squad.map((p) => `<option value="${p.id}">Giren: ${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
+  }
+  document.getElementById('subInfo').textContent = `Kalan değişiklik hakkı: ${subsLeft}`;
+}
+
 function renderMyMatchUI() {
   if (!currentRoom || !localMatch) return;
   const teamMap = Object.fromEntries((currentRoom.teams || teamsCache).map((t) => [t.id, t]));
@@ -200,24 +256,94 @@ function renderMyMatchUI() {
   document.getElementById('awayMent').textContent = localMatch.awayMentality || 'BALANCED';
   document.getElementById('matchMin').textContent = `${String(localMatch.minute || 0).padStart(2, '0')}'`;
   document.getElementById('matchScore').textContent = `${localMatch.homeScore} - ${localMatch.awayScore}`;
-  document.getElementById('matchXg').textContent = `xG: ${localMatch.homeXg.toFixed(2)} - ${localMatch.awayXg.toFixed(2)}`;
+  document.getElementById('matchStats').textContent =
+    `xG: ${localMatch.homeXg.toFixed(2)} - ${localMatch.awayXg.toFixed(2)} · Şut: ${localMatch.homeShots} - ${localMatch.awayShots} · Morale: ${morale}`;
 
   document.getElementById('myEventsList').innerHTML = (localMatch.events || []).length
     ? localMatch.events.map((e) => `<li>${e.text}</li>`).join('')
-    : '<li class="muted">Maçı başlattığında olaylar burada akar.</li>';
+    : '<li class="muted">Maç öncesi soruyu yanıtla veya maçı başlat.</li>';
 
   playPauseBtn.disabled = Boolean(localMatch.played);
   instantSimBtn.disabled = Boolean(localMatch.played);
 }
 
+function openPressModal() {
+  const item = PRESS_QUESTIONS[(localMatch?.weekNum || 1) % PRESS_QUESTIONS.length];
+  document.getElementById('pressQuestion').textContent = item.q;
+  const optsEl = document.getElementById('pressOptions');
+  optsEl.innerHTML = '';
+  item.opts.forEach((opt) => {
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-ghost';
+    btn.textContent = opt.label;
+    btn.onclick = () => {
+      morale = Math.min(100, morale + opt.morale);
+      shoutBoost = { attack: opt.atk, concede: opt.def };
+      pressModal.classList.add('hidden');
+      renderMyMatchUI();
+    };
+    optsEl.appendChild(btn);
+  });
+  pressModal.classList.remove('hidden');
+}
+
+pressBtn.addEventListener('click', openPressModal);
+closePressBtn.addEventListener('click', () => pressModal.classList.add('hidden'));
+
+document.getElementById('subBtn').addEventListener('click', () => {
+  if (!localMatch || localMatch.played || subsLeft <= 0) return;
+  const squad = currentRoom.squads[myTeamId] || [];
+  const outId = document.getElementById('subOutSelect').value;
+  const inId = document.getElementById('subInSelect').value;
+  const outIdx = squad.findIndex((p) => p.id === outId);
+  const inIdx = squad.findIndex((p) => p.id === inId);
+  if (outIdx === -1 || inIdx === -1 || outIdx === inIdx) return;
+
+  const outP = squad[outIdx];
+  const inP = squad[inIdx];
+  squad[outIdx] = inP;
+  squad[inIdx] = outP;
+  subsLeft -= 1;
+
+  localMatch.events.unshift({
+    minute: localMatch.minute || 0,
+    type: 'SUB',
+    text: `${localMatch.minute || 0}' Değişiklik: ${inP.name} girdi, ${outP.name} çıktı.`
+  });
+  populateSubSelects();
+  renderMyMatchUI();
+});
+
+document.querySelectorAll('[data-shout]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (!localMatch || localMatch.played) return;
+    const type = btn.dataset.shout;
+    if (type === 'PASSION') {
+      shoutBoost = { attack: 1.18, concede: 1.12 };
+      morale = Math.min(100, morale + 5);
+      localMatch.events.unshift({ minute: localMatch.minute || 0, type: 'SHOUT', text: `${localMatch.minute || 0}' Talimat: "Daha hırslı oynayın!"` });
+    } else if (type === 'PRESS') {
+      shoutBoost = { attack: 1.24, concede: 1.2 };
+      localMatch.events.unshift({ minute: localMatch.minute || 0, type: 'SHOUT', text: `${localMatch.minute || 0}' Talimat: "Önde basın!"` });
+    } else {
+      shoutBoost = { attack: 0.9, concede: 0.76 };
+      localMatch.events.unshift({ minute: localMatch.minute || 0, type: 'SHOUT', text: `${localMatch.minute || 0}' Talimat: "Sakin kalın!"` });
+    }
+    renderMyMatchUI();
+  });
+});
+
 function renderCareer(room) {
   document.getElementById('careerView').classList.remove('hidden');
+  document.getElementById('careerNav').classList.remove('hidden');
   document.getElementById('draftView').classList.add('hidden');
   document.getElementById('weekBadge').innerHTML = `Hafta: <strong>${Math.min(34, room.currentWeek)} / 34</strong>`;
 
   const { weekNum, match, alreadyPlayed } = getMyWeekMatch(room);
   if (match && (!localMatch || localMatch.id !== match.id || localMatch.weekNum !== weekNum || alreadyPlayed)) {
     stopLocalTimer();
+    subsLeft = 5;
+    shoutBoost = { attack: 1.0, concede: 1.0 };
     localMatch = {
       ...match,
       weekNum,
@@ -225,7 +351,12 @@ function renderCareer(room) {
       played: alreadyPlayed,
       events: match.events || []
     };
+    if (!alreadyPlayed && pressAskedForWeek !== weekNum) {
+      pressAskedForWeek = weekNum;
+      openPressModal();
+    }
   }
+  populateSubSelects();
   renderMyMatchUI();
 
   document.getElementById('standingsBody').innerHTML = (room.standings || [])
@@ -233,7 +364,7 @@ function renderCareer(room) {
       (s, i) => `
       <tr>
         <td>${i + 1}</td><td>${s.name}</td><td>${s.played}</td><td>${s.won}</td>
-        <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gd}</td><td><strong>${s.pts}</strong></td>
+        <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gf}</td><td>${s.ga}</td><td>${s.gd}</td><td><strong>${s.pts}</strong></td>
       </tr>`
     )
     .join('');
@@ -259,6 +390,7 @@ function renderCareer(room) {
 
 function renderDraft(room) {
   document.getElementById('careerView').classList.add('hidden');
+  document.getElementById('careerNav').classList.add('hidden');
   document.getElementById('draftView').classList.remove('hidden');
   document.getElementById('weekBadge').textContent = 'DRAFT MODU';
 
@@ -282,7 +414,6 @@ function renderDraft(room) {
     .join('');
 
   document.getElementById('draftHistory').innerHTML = (d.history || []).map((h) => `<li>${h}</li>`).join('');
-  document.getElementById('draftFeedList').innerHTML = (room.feed || []).map((f) => `<li><strong>[${f.time}]</strong> ${f.text}</li>`).join('');
 }
 
 function renderRoom(room) {
