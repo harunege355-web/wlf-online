@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WLF Career &amp; Draft Online v14</title>
+  <title>WLF Career &amp; Draft Online v15</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -34,7 +34,7 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="badge-live">ONLINE v14</span>
+      <span class="badge-live">ONLINE v15</span>
       <strong id="hudMode">WLF</strong>
       <span>Oda: <strong id="hudRoom">-</strong></span>
       <span>Oyuncu: <strong id="hudPlayers">0</strong></span>
@@ -158,6 +158,37 @@
               </div>
             </div>
             <div id="chantTicker" class="chant-ticker">Stadyum kapıları açıldı — taraftar marşları hazır.</div>
+          </div>
+        </div>
+
+        
+        <div class="live-engine-card" style="margin-top:14px;">
+          <div class="section-head">
+            <div>
+              <h3>WLF 2D Canlı Maç Motoru &amp; Stadyum</h3>
+              <div id="liveEngineStatus" class="muted">22 oyuncu + top fiziği · Pas/şut yayları · Hücum baskısı · VAR/Ofsayt çizgisi</div>
+            </div>
+            <div class="controls-row">
+              <select id="weatherSelect" class="mini-select">
+                <option value="CLEAR">Açık Gece</option>
+                <option value="RAIN">Yağmurlu</option>
+                <option value="FOG">Sisli / Meşale</option>
+              </select>
+              <select id="cameraSelect" class="mini-select">
+                <option value="TV">Yayın (TV)</option>
+                <option value="TACTICAL">Taktik (Geniş)</option>
+                <option value="BALL">Top Takipli</option>
+              </select>
+              <button id="toggleOverlayBtn" class="btn btn-ghost" type="button">Baskı Haritası: Açık</button>
+            </div>
+          </div>
+          <div class="live-canvas-wrap" style="margin-top:10px;">
+            <canvas id="liveMatchCanvas" class="live-match-canvas" width="960" height="440"></canvas>
+            <div id="liveHudBar" class="live-hud-bar">
+              <span id="hudPossession">Topa Sahip Olma: 50% - 50%</span>
+              <span id="hudMomentum">Baskı: Dengeli</span>
+              <span id="hudVarBadge" class="pill">VAR: Hazır</span>
+            </div>
           </div>
         </div>
 
