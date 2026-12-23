@@ -129,6 +129,16 @@ function buildSquad(teamId, teamName) {
   }));
 }
 
+
+const MATCH_DAYS = ['Cmt', 'Paz', 'Pzt'];
+function assignMatchDay(matchIdx, totalMatches) {
+  if (matchIdx === 0) return 'Cmt';
+  if (matchIdx === totalMatches - 1) return 'Pzt';
+  if (matchIdx % 3 === 0) return 'Pzt';
+  if (matchIdx % 2 === 1) return 'Cmt';
+  return 'Paz';
+}
+
 function generateRoundRobin34(teams) {
   const ids = teams.map((t) => t.id);
   const n = ids.length;
@@ -144,6 +154,7 @@ function generateRoundRobin34(teams) {
       const swap = r % 2 === 1 && i === 0;
       matches.push({
         id: `W${r + 1}_M${i + 1}`,
+        matchDay: assignMatchDay(i, n / 2),
         homeId: swap ? away : home,
         awayId: swap ? home : away,
         played: false,
@@ -176,6 +187,7 @@ function generateRoundRobin34(teams) {
       completed: false,
       matches: matches.map((m, mIdx) => ({
         id: `W${weekNum}_M${mIdx + 1}`,
+        matchDay: m.matchDay || assignMatchDay(mIdx, matches.length),
         homeId: m.awayId,
         awayId: m.homeId,
         played: false,
@@ -273,6 +285,17 @@ function createRoom(code, mode) {
     squads,
     budgets,
     tactics,
+    transfers: [],
+    loans: [],
+    freeAgents: [
+      { id: 'fa1', name: 'Mertcan Demir', pos: 'OS', ovr: 79, wage: 3, stamina: 100, injuredWeeks: 0, bannedWeeks: 0, rating: 6.5 },
+      { id: 'fa2', name: 'Kerem Yılmaz', pos: 'DF', ovr: 78, wage: 2, stamina: 100, injuredWeeks: 0, bannedWeeks: 0, rating: 6.5 },
+      { id: 'fa3', name: 'Emirhan Kaya', pos: 'FV', ovr: 80, wage: 4, stamina: 100, injuredWeeks: 0, bannedWeeks: 0, rating: 6.5 },
+      { id: 'fa4', name: 'Deniz Arslan', pos: 'KL', ovr: 77, wage: 2, stamina: 100, injuredWeeks: 0, bannedWeeks: 0, rating: 6.5 }
+    ],
+    season: 1,
+    formHistory: {},
+    yellowCards: {},
     schedule: generateRoundRobin34(SUPER_LIG_TEAMS),
     currentWeek: 1,
     standings: createInitialStandings(),
@@ -327,7 +350,11 @@ function computeTeamEffectivePower(room, teamId) {
   const xi = squad.filter((p) => xiIds.has(p.id) && (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0);
   if (!xi.length) return basePower;
   const avgOvr = xi.reduce((acc, p) => acc + (p.ovr || 76), 0) / xi.length;
-  return avgOvr * 0.65 + basePower * 0.35;
+  const form = (room.formHistory && room.formHistory[teamId]) || [];
+  const formBonus = form.reduce((acc, r) => acc + (r === 'G' ? 0.45 : r === 'B' ? 0.1 : -0.35), 0);
+  const posMatch = xi.filter((p) => p.pos === 'KL' || p.pos === 'DF' || p.pos === 'OS' || p.pos === 'FV').length;
+  const chemBonus = (posMatch / 11) * 1.1;
+  return avgOvr * 0.65 + basePower * 0.35 + formBonus + chemBonus;
 }
 
 function pickScorer(squad, xiIds) {
@@ -363,19 +390,29 @@ function applyMatchToStandings(room, m) {
   as.ga += m.homeScore;
   hs.gd = hs.gf - hs.ga;
   as.gd = as.gf - as.ga;
+  room.formHistory = room.formHistory || {};
+  room.formHistory[m.homeId] = room.formHistory[m.homeId] || [];
+  room.formHistory[m.awayId] = room.formHistory[m.awayId] || [];
+
   if (m.homeScore > m.awayScore) {
     hs.won += 1;
     hs.pts += 3;
     as.lost += 1;
+    room.formHistory[m.homeId] = [...room.formHistory[m.homeId], 'G'].slice(-5);
+    room.formHistory[m.awayId] = [...room.formHistory[m.awayId], 'M'].slice(-5);
   } else if (m.awayScore > m.homeScore) {
     as.won += 1;
     as.pts += 3;
     hs.lost += 1;
+    room.formHistory[m.awayId] = [...room.formHistory[m.awayId], 'G'].slice(-5);
+    room.formHistory[m.homeId] = [...room.formHistory[m.homeId], 'M'].slice(-5);
   } else {
     hs.drawn += 1;
     as.drawn += 1;
     hs.pts += 1;
     as.pts += 1;
+    room.formHistory[m.homeId] = [...room.formHistory[m.homeId], 'B'].slice(-5);
+    room.formHistory[m.awayId] = [...room.formHistory[m.awayId], 'B'].slice(-5);
   }
 }
 
@@ -537,8 +574,37 @@ function finalizeWeekIfReady(room, weekNum) {
       room,
       `Hafta ${weekNum}/34 Özeti: Haftanın maçı ${hT?.short} ${topMatch.homeScore}-${topMatch.awayScore} ${aT?.short} (${topGoals} gol).`
     );
-    room.currentWeek = Math.min(35, weekNum + 1);
-    if (room.currentWeek <= 34) {
+    if (weekNum >= 34) {
+      const sorted = getSortedStandings(room);
+      const champ = sorted[0];
+      const uclTeams = sorted.slice(0, 4).map((s) => s.teamId);
+      const relTeams = sorted.slice(-3).map((s) => s.teamId);
+      for (const t of SUPER_LIG_TEAMS) {
+        let prize = 12;
+        if (t.id === champ?.teamId) prize = 42;
+        else if (uclTeams.includes(t.id)) prize = 28;
+        else if (relTeams.includes(t.id)) prize = 6;
+        room.budgets[t.id] = (room.budgets[t.id] ?? 20) + prize;
+      }
+      // Return loans
+      for (const ln of (room.loans || [])) {
+        if (!ln.returned) {
+          room.squads[ln.toTeamId] = (room.squads[ln.toTeamId] || []).filter((p) => p.id !== ln.playerId);
+          room.squads[ln.fromTeamId] = room.squads[ln.fromTeamId] || [];
+          room.squads[ln.fromTeamId].push({ id: ln.playerId, name: ln.playerName, pos: ln.playerPos, ovr: ln.playerOvr, stamina: 100, injuredWeeks: 0, bannedWeeks: 0, rating: 6.5 });
+          ln.returned = true;
+        }
+      }
+      pushFeed(room, `SEZON ${room.season || 1} SONU: Şampiyon ${champ?.name}! Avrupa biletleri ve ödüller dağıtıldı. Sezon ${(room.season || 1) + 1} başlıyor.`);
+      room.season = (room.season || 1) + 1;
+      room.standings = createInitialStandings();
+      room.schedule = generateRoundRobin34(SUPER_LIG_TEAMS);
+      room.weekProgress = {};
+      room.bgMatchesState = {};
+      room.currentWeek = 1;
+      ensureBackgroundWeekSim(room, 1);
+    } else {
+      room.currentWeek = weekNum + 1;
       ensureBackgroundWeekSim(room, room.currentWeek);
     }
   }
@@ -568,6 +634,11 @@ function serializeRoom(room) {
     weekProgress: room.weekProgress,
     standings: standingsArray,
     market: room.market,
+    transfers: room.transfers || [],
+    loans: room.loans || [],
+    freeAgents: room.freeAgents || [],
+    season: room.season || 1,
+    formHistory: room.formHistory || {},
     feed: room.feed,
     draft: room.draft
   };
@@ -742,6 +813,15 @@ wss.on('connection', (ws) => {
             p.injuredWeeks = updMap[p.id].injuredWeeks ?? p.injuredWeeks;
             p.bannedWeeks = updMap[p.id].bannedWeeks ?? p.bannedWeeks;
             p.rating = updMap[p.id].rating ?? p.rating;
+            if (updMap[p.id].yellowCard) {
+              room.yellowCards = room.yellowCards || {};
+              room.yellowCards[p.id] = (room.yellowCards[p.id] || 0) + 1;
+              if (room.yellowCards[p.id] >= 4) {
+                p.bannedWeeks = Math.max(p.bannedWeeks || 0, 1);
+                room.yellowCards[p.id] = 0;
+                pushFeed(room, `CEZA SINIRI: ${p.name} 4. sarı kart nedeniyle 1 maç cezalı!`);
+              }
+            }
           }
         }
       }
@@ -765,6 +845,269 @@ wss.on('connection', (ws) => {
 
       pushFeed(room, `${ws.meta.name}, Hafta ${weekNum} maçını bitirdi (${msg.match.homeScore}-${msg.match.awayScore}).`);
       finalizeWeekIfReady(room, weekNum);
+      broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
+      return;
+    }
+
+
+
+    if (msg.type === 'propose_loan') {
+      if (room.mode !== 'CAREER' || !ws.meta.teamId) return;
+      const targetTeamId = String(msg.targetTeamId || '');
+      const playerId = String(msg.playerId || '');
+      const loanFee = Math.max(1, Math.round(Number(msg.loanFee) || 2));
+      const wageShare = Math.min(100, Math.max(0, Math.round(Number(msg.wageShare) ?? 50)));
+      const buyOption = Math.max(0, Math.round(Number(msg.buyOption) || 0));
+
+      if (!targetTeamId || targetTeamId === ws.meta.teamId) return;
+      const sellerSquad = room.squads[targetTeamId] || [];
+      const pObj = sellerSquad.find((p) => p.id === playerId);
+      if (!pObj) return;
+
+      const myBudget = room.budgets[ws.meta.teamId] ?? 0;
+      if (myBudget < loanFee) {
+        ws.send(JSON.stringify({ type: 'error', message: 'Kiralama bedeli için bütçe yetersiz.' }));
+        return;
+      }
+
+      const isHumanOwner = Object.values(room.players).some((pl) => pl.teamId === targetTeamId);
+      const sellerObj = SUPER_LIG_TEAMS.find((t) => t.id === targetTeamId);
+      const buyerObj = SUPER_LIG_TEAMS.find((t) => t.id === ws.meta.teamId);
+
+      const loanRecord = {
+        id: `LN_${crypto.randomBytes(3).toString('hex')}`,
+        fromTeamId: ws.meta.teamId,
+        fromTeamName: buyerObj?.name || ws.meta.teamId,
+        toTeamId: targetTeamId,
+        toTeamName: sellerObj?.name || targetTeamId,
+        playerId: pObj.id,
+        playerName: pObj.name,
+        playerPos: pObj.pos,
+        playerOvr: pObj.ovr,
+        loanFee,
+        wageShare,
+        buyOption,
+        status: isHumanOwner ? 'PENDING' : 'ACCEPTED',
+        returned: false
+      };
+
+      if (!isHumanOwner) {
+        const accepted = loanFee >= Math.max(1, Math.round((pObj.ovr - 70) * 0.45)) || wageShare >= 50;
+        if (accepted) {
+          room.budgets[ws.meta.teamId] = myBudget - loanFee;
+          room.budgets[targetTeamId] = (room.budgets[targetTeamId] ?? 20) + loanFee;
+          room.squads[targetTeamId] = sellerSquad.filter((p) => p.id !== pObj.id);
+          room.squads[ws.meta.teamId].push({ ...pObj, rating: 6.5 });
+          room.loans = room.loans || [];
+          room.loans.unshift(loanRecord);
+          pushFeed(room, `KİRALAMA: ${pObj.name}, €${loanFee}M (%${wageShare} maaş) ile ${buyerObj?.short} takımında!`);
+        } else {
+          loanRecord.status = 'REJECTED';
+          pushFeed(room, `KİRALAMA RED: ${sellerObj?.short}, ${pObj.name} için kiralama teklifini reddetti.`);
+        }
+      } else {
+        room.loans = room.loans || [];
+        room.loans.unshift(loanRecord);
+        pushFeed(room, `KİRALAMA TEKLİFİ: ${buyerObj?.short} -> ${sellerObj?.short} (${pObj.name}, €${loanFee}M).`);
+      }
+
+      broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
+      return;
+    }
+
+    if (msg.type === 'sign_free_agent') {
+      if (room.mode !== 'CAREER' || !ws.meta.teamId) return;
+      const faId = String(msg.agentId || '');
+      const role = msg.role === 'STAR' ? 'STAR' : 'ROTATION';
+      const idx = (room.freeAgents || []).findIndex((f) => f.id === faId);
+      if (idx === -1) return;
+      const agent = room.freeAgents[idx];
+      const signingCost = role === 'STAR' ? agent.wage * 2 : agent.wage;
+      const budget = room.budgets[ws.meta.teamId] ?? 0;
+      if (budget < signingCost) {
+        ws.send(JSON.stringify({ type: 'error', message: 'İmza ücreti için bütçe yetersiz.' }));
+        return;
+      }
+      room.budgets[ws.meta.teamId] = budget - signingCost;
+      room.freeAgents.splice(idx, 1);
+      room.squads[ws.meta.teamId].push({
+        id: `FA_${crypto.randomBytes(3).toString('hex')}`,
+        name: agent.name,
+        pos: agent.pos,
+        ovr: agent.ovr,
+        stamina: 100,
+        injuredWeeks: 0,
+        bannedWeeks: 0,
+        rating: 6.5
+      });
+      const myTeamObj = SUPER_LIG_TEAMS.find((t) => t.id === ws.meta.teamId);
+      pushFeed(room, `SERBEST TRANSFER: ${agent.name} (${agent.ovr}), ${role === 'STAR' ? 'İlk 11 rolüyle' : 'Rotasyon rolüyle'} ${myTeamObj?.short} kadrosuna katıldı!`);
+      broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
+      return;
+    }
+
+    if (msg.type === 'export_save') {
+      ws.send(JSON.stringify({ type: 'save_snapshot', snapshot: serializeRoom(room) }));
+      return;
+    }
+
+    if (msg.type === 'import_save') {
+      const snap = msg.snapshot;
+      if (!snap || snap.code !== room.code) return;
+      if (snap.squads) room.squads = snap.squads;
+      if (snap.budgets) room.budgets = snap.budgets;
+      if (snap.tactics) room.tactics = snap.tactics;
+      if (snap.standings) {
+        const map = createInitialStandings();
+        for (const s of snap.standings) {
+          if (map[s.teamId]) map[s.teamId] = s;
+        }
+        room.standings = map;
+      }
+      if (snap.schedule) room.schedule = snap.schedule;
+      if (snap.weekProgress) room.weekProgress = snap.weekProgress;
+      if (snap.currentWeek) room.currentWeek = snap.currentWeek;
+      if (snap.season) room.season = snap.season;
+      if (snap.transfers) room.transfers = snap.transfers;
+      if (snap.loans) room.loans = snap.loans;
+      if (snap.freeAgents) room.freeAgents = snap.freeAgents;
+      if (snap.formHistory) room.formHistory = snap.formHistory;
+      pushFeed(room, `KAYIT YÜKLENDİ: ${ws.meta.name}, Sezon ${room.season} / Hafta ${room.currentWeek} kaydını geri yükledi.`);
+      broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
+      return;
+    }
+
+    if (msg.type === 'propose_transfer') {
+      if (room.mode !== 'CAREER' || !ws.meta.teamId) return;
+      const targetTeamId = String(msg.targetTeamId || '');
+      const playerId = String(msg.playerId || '');
+      const offerFee = Math.max(1, Math.round(Number(msg.offerFee) || 0));
+      const offerPlayerId = msg.offerPlayerId ? String(msg.offerPlayerId) : null;
+
+      if (!targetTeamId || targetTeamId === ws.meta.teamId) return;
+      const targetSquad = room.squads[targetTeamId] || [];
+      const mySquad = room.squads[ws.meta.teamId] || [];
+      const targetPlayer = targetSquad.find((p) => p.id === playerId);
+      if (!targetPlayer) return;
+
+      const myBudget = room.budgets[ws.meta.teamId] ?? 0;
+      const offerPlayer = offerPlayerId ? mySquad.find((p) => p.id === offerPlayerId) : null;
+
+      const valuation = Math.max(4, Math.round((targetPlayer.ovr - 62) * 1.45));
+      const offerValue = offerFee + (offerPlayer ? Math.max(3, Math.round((offerPlayer.ovr - 64) * 1.15)) : 0);
+      const isHumanOwner = Object.values(room.players).some((pl) => pl.teamId === targetTeamId);
+
+      const targetTeamObj = SUPER_LIG_TEAMS.find((t) => t.id === targetTeamId);
+      const myTeamObj = SUPER_LIG_TEAMS.find((t) => t.id === ws.meta.teamId);
+
+      const deal = {
+        id: `TR_${crypto.randomBytes(3).toString('hex')}`,
+        fromClientId: clientId,
+        fromManager: ws.meta.name,
+        fromTeamId: ws.meta.teamId,
+        fromTeamName: myTeamObj?.name || ws.meta.teamId,
+        targetTeamId,
+        targetTeamName: targetTeamObj?.name || targetTeamId,
+        playerId: targetPlayer.id,
+        playerName: targetPlayer.name,
+        playerPos: targetPlayer.pos,
+        playerOvr: targetPlayer.ovr,
+        offerFee,
+        offerPlayerId: offerPlayer ? offerPlayer.id : null,
+        offerPlayerName: offerPlayer ? offerPlayer.name : null,
+        valuation,
+        status: 'PENDING',
+        createdAt: Date.now()
+      };
+
+      if (!isHumanOwner) {
+        if (myBudget < offerFee) {
+          ws.send(JSON.stringify({ type: 'error', message: 'Bütçen bu bonservis teklifi için yetersiz.' }));
+          return;
+        }
+        const accepted = offerValue >= valuation * 0.92;
+        if (accepted) {
+          room.budgets[ws.meta.teamId] = myBudget - offerFee;
+          room.budgets[targetTeamId] = (room.budgets[targetTeamId] ?? 25) + offerFee;
+          room.squads[targetTeamId] = targetSquad.filter((p) => p.id !== targetPlayer.id);
+          room.squads[ws.meta.teamId].push({ ...targetPlayer, rating: 6.5 });
+
+          if (offerPlayer) {
+            room.squads[ws.meta.teamId] = room.squads[ws.meta.teamId].filter((p) => p.id !== offerPlayer.id);
+            room.squads[targetTeamId].push({ ...offerPlayer, rating: 6.5 });
+          }
+
+          room.tactics[ws.meta.teamId].startingXIIds = room.squads[ws.meta.teamId].slice(0, 11).map((p) => p.id);
+          deal.status = 'ACCEPTED';
+          pushFeed(
+            room,
+            `TRANSFER: ${targetPlayer.name} (${targetTeamObj?.short}), €${offerFee}M${offerPlayer ? ' + ' + offerPlayer.name : ''} karşılığında ${myTeamObj?.short} kadrosuna katıldı!`
+          );
+        } else {
+          const counterFee = Math.max(offerFee + 2, Math.round(valuation * 1.05));
+          deal.status = 'COUNTERED';
+          deal.counterFee = counterFee;
+          pushFeed(
+            room,
+            `GÖRÜŞME: ${targetTeamObj?.short}, ${targetPlayer.name} için €${offerFee}M'yi reddetti; karşı teklif €${counterFee}M.`
+          );
+        }
+        room.transfers = room.transfers || [];
+        room.transfers.unshift(deal);
+        room.transfers = room.transfers.slice(0, 30);
+        ws.send(JSON.stringify({ type: 'transfer_result', deal }));
+        broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
+        return;
+      }
+
+      room.transfers = room.transfers || [];
+      room.transfers.unshift(deal);
+      room.transfers = room.transfers.slice(0, 30);
+      pushFeed(room, `TEKLİF: ${myTeamObj?.short}, ${targetTeamObj?.short}'dan ${targetPlayer.name} için €${offerFee}M teklif gönderdi.`);
+      broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
+      return;
+    }
+
+    if (msg.type === 'respond_transfer') {
+      if (room.mode !== 'CAREER' || !ws.meta.teamId) return;
+      const deal = (room.transfers || []).find((d) => d.id === msg.dealId && d.status === 'PENDING');
+      if (!deal || deal.targetTeamId !== ws.meta.teamId) return;
+
+      const action = msg.action === 'ACCEPT' ? 'ACCEPT' : msg.action === 'COUNTER' ? 'COUNTER' : 'REJECT';
+      if (action === 'REJECT') {
+        deal.status = 'REJECTED';
+        pushFeed(room, `TEKLİF REDDEDİLDİ: ${deal.targetTeamName}, ${deal.playerName} teklifini geri çevirdi.`);
+      } else if (action === 'COUNTER') {
+        const counterFee = Math.max(deal.offerFee + 1, Math.round(Number(msg.counterFee) || deal.valuation));
+        deal.status = 'COUNTERED';
+        deal.counterFee = counterFee;
+        pushFeed(room, `KARŞI TEKLİF: ${deal.targetTeamName}, ${deal.playerName} için €${counterFee}M istedi.`);
+      } else {
+        const buyerBudget = room.budgets[deal.fromTeamId] ?? 0;
+        if (buyerBudget < deal.offerFee) {
+          deal.status = 'REJECTED';
+          pushFeed(room, `TRANSFER İPTAL: ${deal.fromTeamName} bütçesi yetersiz.`);
+        } else {
+          const sellerSquad = room.squads[deal.targetTeamId] || [];
+          const buyerSquad = room.squads[deal.fromTeamId] || [];
+          const pObj = sellerSquad.find((p) => p.id === deal.playerId);
+          if (pObj) {
+            room.budgets[deal.fromTeamId] = buyerBudget - deal.offerFee;
+            room.budgets[deal.targetTeamId] = (room.budgets[deal.targetTeamId] ?? 25) + deal.offerFee;
+            room.squads[deal.targetTeamId] = sellerSquad.filter((p) => p.id !== pObj.id);
+            room.squads[deal.fromTeamId].push({ ...pObj, rating: 6.5 });
+            if (deal.offerPlayerId) {
+              const swapP = buyerSquad.find((p) => p.id === deal.offerPlayerId);
+              if (swapP) {
+                room.squads[deal.fromTeamId] = room.squads[deal.fromTeamId].filter((p) => p.id !== swapP.id);
+                room.squads[deal.targetTeamId].push({ ...swapP, rating: 6.5 });
+              }
+            }
+            deal.status = 'ACCEPTED';
+            pushFeed(room, `TRANSFER ONAYLANDI: ${deal.playerName}, €${deal.offerFee}M ile ${deal.fromTeamName} takımında!`);
+          }
+        }
+      }
       broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
       return;
     }
@@ -833,5 +1176,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`WLF Career & Draft Online v8 running on http://localhost:${PORT}`);
+  console.log(`WLF Career & Draft Online v13 running on http://localhost:${PORT}`);
 });
