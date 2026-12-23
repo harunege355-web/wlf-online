@@ -4,6 +4,7 @@ let selectedMode = 'CAREER';
 let myClientId = '';
 let myTeamId = '';
 let currentRoom = null;
+let activeTab = 'tactics';
 
 let localMatch = null;
 let simTimer = null;
@@ -15,14 +16,30 @@ let shoutBoost = { attack: 1.0, concede: 1.0 };
 let pressAskedForWeek = 0;
 let halftimeDoneForMatch = '';
 let soundEnabled = true;
+let crowdEnabled = true;
 let redCardsInMatch = 0;
 let draftTimerInterval = null;
+let draftXIIds = [];
+let selectedSwapPlayerId = null;
+
+const FORMATION_ROWS = {
+  '4-3-3': [3, 3, 4, 1],
+  '4-2-3-1': [1, 3, 2, 4, 1],
+  '3-5-2': [2, 5, 3, 1]
+};
+
+const CHANTS = [
+  'Oley! Oley! Tribünler ayakta!',
+  'Şampiyon sesleri stadyumu inletiyor!',
+  'Her topa baskı — bu statta nefes alınmaz!',
+  'Kale arkası meşaleleri yaktı, atmosfer 100+ dB!'
+];
 
 const PRESS_QUESTIONS = [
   {
     q: 'Yorumcu: "Taraftar senden bu hafta agresif bir futbol bekliyor, planın ne?"',
     opts: [
-      { label: 'Hücumla ezeceğiz! (Morale +8, Hücum +)', morale: 8, atk: 1.15, def: 1.12 },
+      { label: 'Hücumla ezeceğiz! (Morale +8, Hücum +)', morale: 8, atk: 1.14, def: 1.10 },
       { label: 'Dengeli kalıp hata yapmayalım. (Morale +4)', morale: 4, atk: 1.0, def: 1.0 }
     ]
   },
@@ -30,7 +47,7 @@ const PRESS_QUESTIONS = [
     q: 'Yorumcu: "Rakip formda görünüyor, kadroda baskı hisseden var mı?"',
     opts: [
       { label: 'Bizim takım büyük maçların takımı. (Morale +6)', morale: 6, atk: 1.06, def: 0.96 },
-      { label: 'Savunma disiplinini önceleyeceğiz. (Defans +)', morale: 3, atk: 0.92, def: 0.85 }
+      { label: 'Savunma disiplinini önceleyeceğiz. (Defans +)', morale: 3, atk: 0.92, def: 0.86 }
     ]
   }
 ];
@@ -51,6 +68,8 @@ const pressBtn = document.getElementById('pressBtn');
 const closePressBtn = document.getElementById('closePressBtn');
 const halftimeModal = document.getElementById('halftimeModal');
 const soundToggleBtn = document.getElementById('soundToggleBtn');
+const crowdToggleBtn = document.getElementById('crowdToggleBtn');
+const topActionBtn = document.getElementById('topActionBtn');
 
 function wsUrl() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -76,16 +95,65 @@ function playGoalChime(isConceded) {
   } catch {}
 }
 
+function playCrowdRoar(intensity = 1.0) {
+  if (!soundEnabled || !crowdEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    const bufferSize = ctx.sampleRate * 0.9;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 650;
+    filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.min(0.12, 0.05 * intensity);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start();
+  } catch {}
+}
+
+function pulseStadium(text, roar = true) {
+  const box = document.getElementById('stadiumBox');
+  const ticker = document.getElementById('chantTicker');
+  const badge = document.getElementById('atmosphereBadge');
+  if (ticker) ticker.textContent = text;
+  const db = roar ? 96 + Math.floor(Math.random() * 12) : 84 + Math.floor(Math.random() * 8);
+  if (badge) badge.textContent = `Tribün: ${roar ? 'Patlıyor' : 'Coşkulu'} · Desibel ${db} dB`;
+  if (box && crowdEnabled) {
+    box.classList.add('hype');
+    setTimeout(() => box.classList.remove('hype'), 1400);
+  }
+  if (roar) playCrowdRoar(1.2);
+}
+
 soundToggleBtn.addEventListener('click', () => {
   soundEnabled = !soundEnabled;
   soundToggleBtn.textContent = soundEnabled ? 'Ses: Açık' : 'Ses: Kapalı';
+});
+
+crowdToggleBtn.addEventListener('click', () => {
+  crowdEnabled = !crowdEnabled;
+  crowdToggleBtn.textContent = crowdEnabled ? 'Tribün: Açık' : 'Tribün: Kapalı';
+  document.getElementById('stadiumBox')?.classList.toggle('crowd-off', !crowdEnabled);
+});
+
+document.getElementById('chantBtn').addEventListener('click', () => {
+  const line = CHANTS[Math.floor(Math.random() * CHANTS.length)];
+  pulseStadium(`📣 ${line}`, true);
 });
 
 function showGoalToast(payload) {
   const stack = document.getElementById('toastStack');
   const el = document.createElement('div');
   el.className = `toast-item ${payload.isDerby ? 'derby' : ''}`;
-  const prefix = payload.isDerby ? 'DERBİ GOLÜ!' : 'GOL!';
+  const prefix = payload.isDerby ? 'DERBİ GOLÜ!' : 'İLK 5 GOL!';
   el.innerHTML = `<strong>${prefix} (H${payload.week} · ${payload.minute}')</strong><br/>${payload.scorer} — ${payload.matchLabel}`;
   stack.prepend(el);
   setTimeout(() => el.remove(), 4800);
@@ -100,6 +168,7 @@ function showGoalAnimation(isConceded, scorer, minute) {
   sub.textContent = `${scorer} · ${minute}'`;
   banner.classList.remove('hidden');
   playGoalChime(isConceded);
+  pulseStadium(isConceded ? `Rakip tribün coştu! ${scorer} (${minute}')` : `GOOOOL! ${scorer} stadyumu yıktı (${minute}')!`, true);
   setTimeout(() => banner.classList.add('hidden'), 2200);
 }
 
@@ -111,12 +180,36 @@ function applyTeamLogo(imgEl, teamId) {
 }
 
 function switchTab(tabName) {
+  activeTab = tabName;
   document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('hidden', p.id !== `tab-${tabName}`));
+  topActionBtn.textContent = tabName === 'match' ? '← Taktik / İlk 11' : 'Maça Geç →';
 }
 
 document.querySelectorAll('.nav-tab').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+topActionBtn.addEventListener('click', () => {
+  if (activeTab === 'match') {
+    switchTab('tactics');
+  } else {
+    switchTab('match');
+    pulseStadium('Takımlar tünelde — taraftar marşları yükseliyor!', true);
+    if (localMatch && !localMatch.played && pressAskedForWeek !== localMatch.weekNum) {
+      pressAskedForWeek = localMatch.weekNum;
+      openPressModal();
+    }
+  }
+});
+
+document.getElementById('goMatchFromTacticsBtn').addEventListener('click', () => {
+  switchTab('match');
+  pulseStadium('Takımlar tünelde — taraftar marşları yükseliyor!', true);
+  if (localMatch && !localMatch.played && pressAskedForWeek !== localMatch.weekNum) {
+    pressAskedForWeek = localMatch.weekNum;
+    openPressModal();
+  }
 });
 
 function setMode(mode) {
@@ -153,36 +246,148 @@ function getMyWeekMatch(room) {
   return { weekNum, match: prog || tpl, alreadyPlayed: Boolean(prog && prog.played) };
 }
 
-function pickScorer(squad) {
-  const available = squad.filter((p) => p.pos !== 'KL' && (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0);
-  const pool = available.length ? available : squad;
-  const weighted = [];
-  for (const p of pool) {
-    const w = p.pos === 'FV' ? 5 : p.pos === 'OS' ? 3 : 1;
-    for (let i = 0; i < w; i++) weighted.push(p);
+function renderPitchBoard(xiPlayers, formation) {
+  const board = document.getElementById('pitchBoard');
+  const counts = FORMATION_ROWS[formation] || FORMATION_ROWS['4-3-3'];
+  let offset = 0;
+  const rowsHtml = counts.map((cnt) => {
+    const slice = xiPlayers.slice(offset, offset + cnt);
+    offset += cnt;
+    const nodes = slice.map((p) => {
+      const sel = selectedSwapPlayerId === p.id ? 'selected' : '';
+      const tag = p.injuredWeeks ? 'SAK' : p.bannedWeeks ? 'CEZ' : p.pos;
+      return `
+        <div class="player-node ${sel}" onclick="selectForSwap('${p.id}')">
+          <div class="p-ovr">${tag} · ${p.ovr}</div>
+          <div class="p-name">${p.name}</div>
+        </div>`;
+    }).join('');
+    return `<div class="pitch-row">${nodes}</div>`;
+  });
+  board.innerHTML = rowsHtml.join('');
+}
+
+function renderTacticsScreen(room) {
+  const squad = room.squads[myTeamId] || [];
+  const tac = room.tactics?.[myTeamId] || {
+    formation: '4-3-3',
+    mentality: 'BALANCED',
+    press: 'MID',
+    tempo: 'NORMAL',
+    startingXIIds: squad.slice(0, 11).map((p) => p.id)
+  };
+  if (!draftXIIds.length) draftXIIds = [...tac.startingXIIds];
+
+  document.getElementById('formationSelect').value = tac.formation;
+  document.getElementById('tacticMentalitySelect').value = tac.mentality;
+  document.getElementById('pressSelect').value = tac.press;
+  document.getElementById('tempoSelect').value = tac.tempo;
+
+  const xiSet = new Set(draftXIIds);
+  const xi = squad.filter((p) => xiSet.has(p.id));
+  const bench = squad.filter((p) => !xiSet.has(p.id));
+  const avgOvr = xi.length ? (xi.reduce((s, p) => s + p.ovr, 0) / xi.length).toFixed(1) : '-';
+
+  document.getElementById('xiSummary').textContent = `İlk 11: ${xi.length}/11 · XI OVR Ort: ${avgOvr}`;
+  const selObj = squad.find((p) => p.id === selectedSwapPlayerId);
+  document.getElementById('swapSelectionBadge').textContent = selObj ? `Seçili: ${selObj.name}` : 'Seçili: Yok';
+
+  renderPitchBoard(xi, document.getElementById('formationSelect').value);
+
+  document.getElementById('benchList').innerHTML = bench
+    .map((p) => {
+      const disabled = (p.injuredWeeks || 0) > 0 || (p.bannedWeeks || 0) > 0;
+      const sel = selectedSwapPlayerId === p.id ? 'selected' : '';
+      return `<div class="squad-row ${sel}">
+        <span><strong>${p.name}</strong> <span class="muted">(${p.pos} · ${p.ovr})</span></span>
+        <button class="btn btn-accent" ${disabled ? 'disabled' : ''} onclick="selectForSwap('${p.id}')">${selectedSwapPlayerId === p.id ? 'Seçildi' : 'Değiş / Al'}</button>
+      </div>`;
+    })
+    .join('');
+}
+
+function selectForSwap(playerId) {
+  if (!currentRoom) return;
+  if (!selectedSwapPlayerId) {
+    selectedSwapPlayerId = playerId;
+    renderTacticsScreen(currentRoom);
+    return;
   }
-  const picked = weighted[Math.floor(Math.random() * weighted.length)];
+  if (selectedSwapPlayerId === playerId) {
+    selectedSwapPlayerId = null;
+    renderTacticsScreen(currentRoom);
+    return;
+  }
+  const aIdx = draftXIIds.indexOf(selectedSwapPlayerId);
+  const bIdx = draftXIIds.indexOf(playerId);
+
+  if (aIdx !== -1 && bIdx !== -1) {
+    [draftXIIds[aIdx], draftXIIds[bIdx]] = [draftXIIds[bIdx], draftXIIds[aIdx]];
+  } else if (aIdx !== -1 && bIdx === -1) {
+    draftXIIds[aIdx] = playerId;
+  } else if (aIdx === -1 && bIdx !== -1) {
+    draftXIIds[bIdx] = selectedSwapPlayerId;
+  }
+  selectedSwapPlayerId = null;
+  renderTacticsScreen(currentRoom);
+}
+window.selectForSwap = selectForSwap;
+
+document.getElementById('formationSelect').addEventListener('change', () => {
+  if (currentRoom) renderTacticsScreen(currentRoom);
+});
+
+document.getElementById('autoPickBtn').addEventListener('click', () => {
+  if (!currentRoom) return;
+  const squad = [...(currentRoom.squads[myTeamId] || [])]
+    .filter((p) => (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0)
+    .sort((a, b) => b.ovr - a.ovr);
+  draftXIIds = squad.slice(0, 11).map((p) => p.id);
+  selectedSwapPlayerId = null;
+  renderTacticsScreen(currentRoom);
+});
+
+document.getElementById('saveTacticsBtn').addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const payload = {
+    formation: document.getElementById('formationSelect').value,
+    mentality: document.getElementById('tacticMentalitySelect').value,
+    press: document.getElementById('pressSelect').value,
+    tempo: document.getElementById('tempoSelect').value,
+    startingXIIds: draftXIIds.slice(0, 11)
+  };
+  ws.send(JSON.stringify({ type: 'save_tactics', tactics: payload }));
+});
+
+function pickScorer(squad, xiSet) {
+  const xi = squad.filter((p) => xiSet.has(p.id) && p.pos !== 'KL' && (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0);
+  const pool = xi.length ? xi : squad.filter((p) => p.pos !== 'KL');
+  const fallback = pool.length ? pool : squad;
+  const weighted = [];
+  for (const p of fallback) {
+    const w = (p.pos === 'FV' ? 6 : p.pos === 'OS' ? 3 : 1) * Math.max(1, (p.ovr || 75) - 65);
+    for (let i = 0; i < Math.min(25, Math.round(w / 10)); i++) weighted.push(p);
+  }
+  const picked = weighted[Math.floor(Math.random() * weighted.length)] || fallback[0];
   if (picked) picked.rating = Math.min(9.9, Number(((picked.rating ?? 6.5) + 0.6).toFixed(1)));
   return picked;
 }
 
 function mentalityMod(m) {
-  if (m === 'OFFENSIVE') return { attack: 1.38, concede: 1.32 };
-  if (m === 'DEFENSIVE') return { attack: 0.72, concede: 0.68 };
+  if (m === 'OFFENSIVE') return { attack: 1.32, concede: 1.28 };
+  if (m === 'DEFENSIVE') return { attack: 0.75, concede: 0.72 };
   return { attack: 1.0, concede: 1.0 };
 }
 
 function formationMod(form) {
-  if (form === '4-3-3') return { attack: 1.12, concede: 1.05 };
-  if (form === '3-5-2') return { attack: 1.18, concede: 1.14 };
-  return { attack: 1.04, concede: 0.98 };
+  if (form === '4-3-3') return { attack: 1.1, concede: 1.04 };
+  if (form === '3-5-2') return { attack: 1.14, concede: 1.12 };
+  return { attack: 1.03, concede: 0.98 };
 }
 
-function pressTempoMod() {
-  const press = document.getElementById('pressSelect').value;
-  const tempo = document.getElementById('tempoSelect').value;
-  const pMod = press === 'HIGH' ? { atk: 1.12, def: 1.14, stam: 1.4 } : press === 'LOW' ? { atk: 0.92, def: 0.88, stam: 0.75 } : { atk: 1.0, def: 1.0, stam: 1.0 };
-  const tMod = tempo === 'FAST' ? { atk: 1.14, def: 1.12, stam: 1.35 } : tempo === 'SLOW' ? { atk: 0.9, def: 0.86, stam: 0.7 } : { atk: 1.0, def: 1.0, stam: 1.0 };
+function pressTempoMod(press, tempo) {
+  const pMod = press === 'HIGH' ? { atk: 1.1, def: 1.12, stam: 1.35 } : press === 'LOW' ? { atk: 0.93, def: 0.89, stam: 0.78 } : { atk: 1.0, def: 1.0, stam: 1.0 };
+  const tMod = tempo === 'FAST' ? { atk: 1.12, def: 1.1, stam: 1.3 } : tempo === 'SLOW' ? { atk: 0.92, def: 0.88, stam: 0.74 } : { atk: 1.0, def: 1.0, stam: 1.0 };
   return { atk: pMod.atk * tMod.atk, def: pMod.def * tMod.def, stam: pMod.stam * tMod.stam };
 }
 
@@ -220,11 +425,10 @@ function openHalftimeModal() {
 
 function stepLocalMatch() {
   if (!localMatch || localMatch.played || !currentRoom) return;
-  const teams = currentRoom.teams || teamsCache;
-  const homeTeam = teams.find((t) => t.id === localMatch.homeId);
-  const awayTeam = teams.find((t) => t.id === localMatch.awayId);
   const homeSquad = currentRoom.squads[localMatch.homeId] || [];
   const awaySquad = currentRoom.squads[localMatch.awayId] || [];
+  const homeTac = currentRoom.tactics?.[localMatch.homeId] || { formation: '4-3-3', mentality: 'BALANCED', press: 'MID', tempo: 'NORMAL' };
+  const awayTac = currentRoom.tactics?.[localMatch.awayId] || { formation: '4-3-3', mentality: 'BALANCED', press: 'MID', tempo: 'NORMAL' };
 
   localMatch.minute = Math.min(90, (localMatch.minute || 0) + 2);
   if (localMatch.minute === 46 && halftimeDoneForMatch !== `${localMatch.weekNum}_${localMatch.id}`) {
@@ -233,62 +437,68 @@ function stepLocalMatch() {
     return;
   }
 
-  const hMod = mentalityMod(localMatch.homeMentality || 'BALANCED');
-  const aMod = mentalityMod(localMatch.awayMentality || 'BALANCED');
-  const fMod = formationMod(document.getElementById('formationSelect').value);
-  const ptMod = pressTempoMod();
+  if (localMatch.minute % 14 === 0 && crowdEnabled) {
+    pulseStadium(`📣 ${CHANTS[(localMatch.minute / 14) % CHANTS.length]}`, false);
+  }
+
   const isHomeMine = localMatch.homeId === myTeamId;
+  const hEff = (currentRoom.effectivePowers?.[localMatch.homeId] || 78) + 2.2;
+  const aEff = currentRoom.effectivePowers?.[localMatch.awayId] || 78;
+
+  const hM = mentalityMod(homeTac.mentality);
+  const aM = mentalityMod(awayTac.mentality);
+  const hF = formationMod(homeTac.formation);
+  const aF = formationMod(awayTac.formation);
+  const hPT = pressTempoMod(homeTac.press, homeTac.tempo);
+  const aPT = pressTempoMod(awayTac.press, awayTac.tempo);
 
   const mySquad = currentRoom.squads[myTeamId] || [];
+  const myPT = isHomeMine ? hPT : aPT;
   for (const p of mySquad.slice(0, 11)) {
-    p.stamina = Math.max(25, (p.stamina ?? 100) - 1.2 * ptMod.stam);
+    p.stamina = Math.max(25, (p.stamina ?? 100) - 1.15 * myPT.stam);
   }
 
   const redPenalty = Math.max(0.65, 1 - redCardsInMatch * 0.18);
-  const myAtk = (isHomeMine ? hMod.attack : aMod.attack) * fMod.attack * ptMod.atk * shoutBoost.attack * redPenalty * (0.85 + morale / 350);
-  const myDef = (isHomeMine ? hMod.concede : aMod.concede) * fMod.concede * ptMod.def * shoutBoost.concede / redPenalty;
-  const oppAtk = isHomeMine ? aMod.attack : hMod.attack;
-  const oppDef = isHomeMine ? aMod.concede : hMod.concede;
+  const hMult = hM.attack * hF.attack * hPT.atk * (isHomeMine ? shoutBoost.attack * redPenalty * (0.85 + morale / 350) : 1);
+  const aMult = aM.attack * aF.attack * aPT.atk * (!isHomeMine ? shoutBoost.attack * redPenalty * (0.85 + morale / 350) : 1);
+  const diffFactor = Math.exp((hEff - aEff) / 14);
 
-  const hPow = ((homeTeam?.power || 78) / 80) * (isHomeMine ? myAtk : oppAtk);
-  const aPow = ((awayTeam?.power || 78) / 80) * (!isHomeMine ? myAtk : oppAtk);
+  const hXi = new Set(homeTac.startingXIIds || homeSquad.slice(0, 11).map((p) => p.id));
+  const aXi = new Set(awayTac.startingXIIds || awaySquad.slice(0, 11).map((p) => p.id));
 
-  if (Math.random() < 0.15 * hPow * (isHomeMine ? oppDef : myDef)) {
+  if (Math.random() < 0.12 * hMult * Math.min(1.85, Math.max(0.55, diffFactor))) {
     localMatch.homeShots += 1;
-    localMatch.homeXg = Number((localMatch.homeXg + 0.08 + Math.random() * 0.3).toFixed(2));
-    if (Math.random() < 0.35) {
-      const scorer = pickScorer(homeSquad);
+    localMatch.homeXg = Number((localMatch.homeXg + 0.08 + Math.random() * 0.25).toFixed(2));
+    if (Math.random() < 0.31 * Math.min(1.4, Math.max(0.7, diffFactor))) {
+      const scorer = pickScorer(homeSquad, hXi);
       localMatch.homeScore += 1;
       localMatch.events.unshift({
         minute: localMatch.minute,
         type: 'GOAL',
         player: scorer?.name || 'Oyuncu',
-        teamShort: homeTeam?.short || '',
-        text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${homeTeam?.short})`
+        text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${localMatch.homeId})`
       });
       showGoalAnimation(!isHomeMine, scorer?.name || 'Oyuncu', localMatch.minute);
     }
   }
 
-  if (Math.random() < 0.14 * aPow * (!isHomeMine ? oppDef : myDef)) {
+  if (Math.random() < 0.11 * aMult * Math.min(1.85, Math.max(0.55, 1 / diffFactor))) {
     localMatch.awayShots += 1;
-    localMatch.awayXg = Number((localMatch.awayXg + 0.08 + Math.random() * 0.28).toFixed(2));
-    if (Math.random() < 0.34) {
-      const scorer = pickScorer(awaySquad);
+    localMatch.awayXg = Number((localMatch.awayXg + 0.08 + Math.random() * 0.24).toFixed(2));
+    if (Math.random() < 0.30 * Math.min(1.4, Math.max(0.7, 1 / diffFactor))) {
+      const scorer = pickScorer(awaySquad, aXi);
       localMatch.awayScore += 1;
       localMatch.events.unshift({
         minute: localMatch.minute,
         type: 'GOAL',
         player: scorer?.name || 'Oyuncu',
-        teamShort: awayTeam?.short || '',
-        text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${awayTeam?.short})`
+        text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${localMatch.awayId})`
       });
       showGoalAnimation(isHomeMine, scorer?.name || 'Oyuncu', localMatch.minute);
     }
   }
 
-  // Sakatlık / Kırmızı Kart riski
-  if (Math.random() < 0.014) {
+  if (Math.random() < 0.012) {
     const target = mySquad[Math.floor(Math.random() * Math.min(11, mySquad.length))];
     if (target) {
       if (Math.random() < 0.55) {
@@ -308,6 +518,7 @@ function stepLocalMatch() {
   if (localMatch.minute >= 90) {
     stopLocalTimer();
     localMatch.played = true;
+    pulseStadium('Bitiş düdüğü! Tribünler maç sonu alkışında.', false);
     const squadUpdates = mySquad.map((p) => ({
       id: p.id,
       stamina: p.stamina,
@@ -342,10 +553,7 @@ function populateSubSelects() {
   const squad = currentRoom.squads[myTeamId] || [];
   const outSel = document.getElementById('subOutSelect');
   const inSel = document.getElementById('subInSelect');
-  outSel.innerHTML = squad
-    .slice(0, 11)
-    .map((p) => `<option value="${p.id}">Çıkan: ${p.name} (${p.pos} · Kond ${Math.round(p.stamina ?? 100)}%)</option>`)
-    .join('');
+  outSel.innerHTML = squad.slice(0, 11).map((p) => `<option value="${p.id}">Çıkan: ${p.name} (${p.pos} · ${Math.round(p.stamina ?? 100)}%)</option>`).join('');
   inSel.innerHTML = squad
     .slice(11)
     .filter((p) => (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0)
@@ -374,8 +582,8 @@ function renderMyMatchUI() {
   document.getElementById('myMatchTitle').textContent = `Hafta ${localMatch.weekNum} — Senin Maçın`;
   document.getElementById('homeName').textContent = h?.name || localMatch.homeId;
   document.getElementById('awayName').textContent = a?.name || localMatch.awayId;
-  document.getElementById('homeMent').textContent = localMatch.homeMentality || 'BALANCED';
-  document.getElementById('awayMent').textContent = localMatch.awayMentality || 'BALANCED';
+  document.getElementById('homePowerBadge').textContent = `OVR ${currentRoom.effectivePowers?.[localMatch.homeId] ?? h?.power ?? '-'}`;
+  document.getElementById('awayPowerBadge').textContent = `OVR ${currentRoom.effectivePowers?.[localMatch.awayId] ?? a?.power ?? '-'}`;
   document.getElementById('matchMin').textContent = `${String(localMatch.minute || 0).padStart(2, '0')}'`;
   document.getElementById('matchScore').textContent = `${localMatch.homeScore} - ${localMatch.awayScore}`;
   document.getElementById('matchStats').textContent =
@@ -443,12 +651,15 @@ document.querySelectorAll('[data-shout]').forEach((btn) => {
     if (type === 'PASSION') {
       shoutBoost = { attack: 1.18, concede: 1.12 };
       morale = Math.min(100, morale + 5);
+      pulseStadium('📣 Tribünler "Daha hırslı oynayın!" talimatını alkışladı!', true);
       localMatch.events.unshift({ minute: localMatch.minute || 0, type: 'SHOUT', text: `${localMatch.minute || 0}' Talimat: "Daha hırslı oynayın!"` });
     } else if (type === 'PRESS') {
       shoutBoost = { attack: 1.24, concede: 1.2 };
+      pulseStadium('📣 Baskı başladı — taraftar ıslıkları yükseldi!', true);
       localMatch.events.unshift({ minute: localMatch.minute || 0, type: 'SHOUT', text: `${localMatch.minute || 0}' Talimat: "Önde basın!"` });
     } else {
       shoutBoost = { attack: 0.9, concede: 0.76 };
+      pulseStadium('📣 Tribünler tempoyu sakinleştirdi.', false);
       localMatch.events.unshift({ minute: localMatch.minute || 0, type: 'SHOUT', text: `${localMatch.minute || 0}' Talimat: "Sakin kalın!"` });
     }
     renderMyMatchUI();
@@ -463,6 +674,8 @@ function renderCareer(room) {
   const budget = room.budgets?.[myTeamId] ?? 0;
   document.getElementById('budgetBadge').textContent = `Bütçe: €${budget}M`;
 
+  renderTacticsScreen(room);
+
   const { weekNum, match, alreadyPlayed } = getMyWeekMatch(room);
   if (match && (!localMatch || localMatch.id !== match.id || localMatch.weekNum !== weekNum || alreadyPlayed)) {
     stopLocalTimer();
@@ -476,17 +689,13 @@ function renderCareer(room) {
       played: alreadyPlayed,
       events: match.events || []
     };
-    if (!alreadyPlayed && pressAskedForWeek !== weekNum) {
-      pressAskedForWeek = weekNum;
-      openPressModal();
-    }
   }
   populateSubSelects();
   renderMyMatchUI();
 
   document.getElementById('standingsBody').innerHTML = (room.standings || [])
     .map((s, i) => {
-      const cls = i < 4 ? 'ucl-row' : i >= 15 ? 'rel-row' : '';
+      const cls = i < 4 ? 'ucl-row' : i < 5 ? 'top5-row' : i >= 15 ? 'rel-row' : '';
       return `<tr class="${cls}">
         <td>${i + 1}</td><td>${s.name}</td><td>${s.played}</td><td>${s.won}</td>
         <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gf}</td><td>${s.ga}</td><td>${s.gd}</td><td><strong>${s.pts}</strong></td>
@@ -527,6 +736,7 @@ function renderDraft(room) {
   document.getElementById('careerView').classList.add('hidden');
   document.getElementById('careerNav').classList.add('hidden');
   document.getElementById('draftView').classList.remove('hidden');
+  topActionBtn.classList.add('hidden');
   document.getElementById('weekBadge').textContent = 'DRAFT MODU';
 
   const d = room.draft;
@@ -583,17 +793,6 @@ instantSimBtn.addEventListener('click', () => {
   }
 });
 
-document.querySelectorAll('[data-mentality]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-mentality]').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    if (!localMatch || localMatch.played) return;
-    if (localMatch.homeId === myTeamId) localMatch.homeMentality = btn.dataset.mentality;
-    else if (localMatch.awayId === myTeamId) localMatch.awayMentality = btn.dataset.mentality;
-    renderMyMatchUI();
-  });
-});
-
 function placeBid(playerId, amount) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'place_bid', playerId, amount }));
 }
@@ -616,6 +815,8 @@ joinBtn.addEventListener('click', () => {
     return;
   }
   myTeamId = teamId;
+  draftXIIds = [];
+  selectedSwapPlayerId = null;
   ws.send(JSON.stringify({ type: 'join_room', mode: selectedMode, roomCode, teamId, name }));
 });
 

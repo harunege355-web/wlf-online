@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WLF Career &amp; Draft Online v6 (FM + WLF)</title>
+  <title>WLF Career &amp; Draft Online v8</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div id="lobbyModal" class="lobby-backdrop">
     <div class="lobby-card">
-      <div class="eyebrow">WLF v6 · FM &amp; WLF EDITION</div>
+      <div class="eyebrow">WLF v8 · FM SAHADA İLK 11 &amp; TRİBÜN ATMOSFERİ</div>
       <h1>Hangi Modu Oynuyorsunuz?</h1>
       <p class="muted">
-        <strong>Kariyer:</strong> 45' devre arası konuşması, diziliş/pres/tempo, kondisyon &amp; sakatlık/ceza, oyuncu puanları, bütçeli transfer.<br />
+        <strong>Kariyer:</strong> 2D saha üzerinde İlk 11 seçimi, taraftar atmosferi &amp; tezahürat sesi, sağ üstten "Maça Geç", İlk 5 &amp; derbi gol bildirimleri.<br />
         <strong>Draft:</strong> 2 kişilik online oda, 60sn tur sayacı, koruma rozeti &amp; OVR farkı.
       </p>
 
@@ -34,7 +34,7 @@
 
   <header class="topbar">
     <div class="brand">
-      <span class="badge-live">ONLINE v6</span>
+      <span class="badge-live">ONLINE v8</span>
       <strong id="hudMode">WLF</strong>
       <span>Oda: <strong id="hudRoom">-</strong></span>
       <span>Oyuncu: <strong id="hudPlayers">0</strong></span>
@@ -42,20 +42,82 @@
     </div>
 
     <nav id="careerNav" class="nav-tabs">
-      <button class="nav-tab active" data-tab="match">Maç</button>
+      <button class="nav-tab active" data-tab="tactics">Taktik &amp; İlk 11</button>
+      <button class="nav-tab" data-tab="match">Maç</button>
       <button class="nav-tab" data-tab="standings">Puan Durumu</button>
       <button class="nav-tab" data-tab="transfer">Transfer</button>
       <button class="nav-tab" data-tab="feed">Oda Logları</button>
     </nav>
 
     <div class="room-meta">
+      <button id="topActionBtn" class="btn btn-primary" type="button">Maça Geç →</button>
+      <button id="crowdToggleBtn" class="btn btn-ghost" type="button">Tribün: Açık</button>
       <button id="soundToggleBtn" class="btn btn-ghost" type="button">Ses: Açık</button>
       <span id="weekBadge">Hafta: <strong>1 / 34</strong></span>
     </div>
   </header>
 
   <main id="careerView" class="container">
-    <section id="tab-match" class="tab-panel">
+    <!-- AYRI TAKTİK & İLK 11 EKRANI (2D SAHA + YEDEK) -->
+    <section id="tab-tactics" class="tab-panel">
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <h2>Taktik &amp; İlk 11 Seçimi</h2>
+            <div id="xiSummary" class="muted">İlk 11: 11/11 · XI OVR Ort: - · Sahadaki bir oyuncuya tıkla, yedekle değiştir</div>
+          </div>
+          <div class="controls-row">
+            <button id="autoPickBtn" class="btn btn-ghost" type="button">En İyi 11</button>
+            <button id="saveTacticsBtn" class="btn btn-accent" type="button">Taktiği Kaydet</button>
+            <button id="goMatchFromTacticsBtn" class="btn btn-primary" type="button">Maça Geç →</button>
+          </div>
+        </div>
+
+        <div class="tactics-bar" style="margin-top:14px;">
+          <span class="muted">Diziliş:</span>
+          <select id="formationSelect" class="mini-select">
+            <option value="4-3-3">4-3-3</option>
+            <option value="4-2-3-1">4-2-3-1</option>
+            <option value="3-5-2">3-5-2</option>
+          </select>
+          <span class="muted">Mentalite:</span>
+          <select id="tacticMentalitySelect" class="mini-select">
+            <option value="DEFENSIVE">Defansif</option>
+            <option value="BALANCED" selected>Dengeli</option>
+            <option value="OFFENSIVE">Hücum</option>
+          </select>
+          <span class="muted">Pres:</span>
+          <select id="pressSelect" class="mini-select">
+            <option value="LOW">Düşük</option>
+            <option value="MID" selected>Orta</option>
+            <option value="HIGH">Yüksek</option>
+          </select>
+          <span class="muted">Tempo:</span>
+          <select id="tempoSelect" class="mini-select">
+            <option value="SLOW">Düşük</option>
+            <option value="NORMAL" selected>Normal</option>
+            <option value="FAST">Yüksek</option>
+          </select>
+        </div>
+
+        <div class="squad-split">
+          <div class="pitch-card">
+            <div class="pitch-header">
+              <span>2D Saha Dizilimi (Tıkla → Değiştir)</span>
+              <span id="swapSelectionBadge" class="pill">Seçili: Yok</span>
+            </div>
+            <div id="pitchBoard" class="pitch-board"></div>
+          </div>
+          <div class="squad-card">
+            <h3>Yedek Kulübesi &amp; Kadro</h3>
+            <div id="benchList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAÇ EKRANI (TARAFTAR ATMOSFERİ + YAYIN) -->
+    <section id="tab-match" class="tab-panel hidden">
       <div class="card">
         <div class="section-head">
           <h2 id="myMatchTitle">Hafta 1 — Senin Maçın</h2>
@@ -67,61 +129,40 @@
           </div>
         </div>
 
-        <div class="scoreboard">
-          <div class="team-block">
-            <div class="team-row">
-              <img id="homeLogo" class="team-logo hidden" alt="" />
-              <div id="homeName" class="team-name">EV SAHİBİ</div>
+        <div id="stadiumBox" class="stadium-wrap">
+          <div class="stand-strip top-stand" id="topStand"></div>
+          <div class="scoreboard">
+            <div class="team-block">
+              <div class="team-row">
+                <img id="homeLogo" class="team-logo hidden" alt="" />
+                <div id="homeName" class="team-name">EV SAHİBİ</div>
+              </div>
+              <div id="homePowerBadge" class="pill">OVR -</div>
             </div>
-            <div id="homeMent" class="pill">BALANCED</div>
-          </div>
-          <div class="score-center">
-            <div id="matchMin" class="minute-badge">00'</div>
-            <div id="matchScore" class="score-text">0 - 0</div>
-            <div id="matchStats" class="muted">xG: 0.00 - 0.00 · Şut: 0 - 0 · Morale: 75</div>
-          </div>
-          <div class="team-block right">
-            <div class="team-row right">
-              <div id="awayName" class="team-name">DEPLASMAN</div>
-              <img id="awayLogo" class="team-logo hidden" alt="" />
+            <div class="score-center">
+              <div id="matchMin" class="minute-badge">00'</div>
+              <div id="matchScore" class="score-text">0 - 0</div>
+              <div id="matchStats" class="muted">xG: 0.00 - 0.00 · Şut: 0 - 0 · Morale: 75</div>
+              <div id="atmosphereBadge" class="crowd-pill">Tribün: Coşkulu · Desibel 88 dB</div>
             </div>
-            <div id="awayMent" class="pill">BALANCED</div>
+            <div class="team-block right">
+              <div class="team-row right">
+                <div id="awayName" class="team-name">DEPLASMAN</div>
+                <img id="awayLogo" class="team-logo hidden" alt="" />
+              </div>
+              <div id="awayPowerBadge" class="pill">OVR -</div>
+            </div>
           </div>
+          <div class="stand-strip bottom-stand" id="bottomStand"></div>
+          <div id="chantTicker" class="chant-ticker">Stadyum kapıları açıldı — taraftar marşları hazır.</div>
         </div>
 
-        <div class="tactics-grid">
-          <div class="tactics-bar">
-            <span class="muted">Diziliş:</span>
-            <select id="formationSelect" class="mini-select">
-              <option value="4-3-3">4-3-3</option>
-              <option value="4-2-3-1">4-2-3-1</option>
-              <option value="3-5-2">3-5-2</option>
-            </select>
-            <span class="muted">Pres:</span>
-            <select id="pressSelect" class="mini-select">
-              <option value="LOW">Düşük</option>
-              <option value="MID" selected>Orta</option>
-              <option value="HIGH">Yüksek</option>
-            </select>
-            <span class="muted">Tempo:</span>
-            <select id="tempoSelect" class="mini-select">
-              <option value="SLOW">Düşük</option>
-              <option value="NORMAL" selected>Normal</option>
-              <option value="FAST">Yüksek</option>
-            </select>
-          </div>
-          <div class="tactics-bar">
-            <span class="muted">Mentalite:</span>
-            <button class="btn btn-ghost" data-mentality="DEFENSIVE">Defansif</button>
-            <button class="btn btn-ghost active" data-mentality="BALANCED">Dengeli</button>
-            <button class="btn btn-ghost" data-mentality="OFFENSIVE">Hücum</button>
-          </div>
-          <div class="tactics-bar">
-            <span class="muted">Saha Kenarı Talimatı:</span>
-            <button class="btn btn-shout" data-shout="PASSION">Daha Hırslı Oynayın!</button>
-            <button class="btn btn-shout" data-shout="PRESS">Önde Basın!</button>
-            <button class="btn btn-shout" data-shout="CALM">Sakin Kalın</button>
-          </div>
+        <div class="tactics-bar" style="margin-top:14px;">
+          <span class="muted">Saha Kenarı Talimatı:</span>
+          <button class="btn btn-shout" data-shout="PASSION">Daha Hırslı Oynayın!</button>
+          <button class="btn btn-shout" data-shout="PRESS">Önde Basın!</button>
+          <button class="btn btn-shout" data-shout="CALM">Sakin Kalın</button>
+          <button id="chantBtn" class="btn btn-ghost" type="button">Tribünü Coştur 📣</button>
         </div>
 
         <div class="match-subgrid">
@@ -133,7 +174,7 @@
           </div>
 
           <div class="events-box">
-            <h3>Oyuncu Değişikliği &amp; Kondisyon</h3>
+            <h3>Canlı Değişiklik &amp; Puanlar</h3>
             <div class="sub-controls">
               <select id="subOutSelect"></select>
               <select id="subInSelect"></select>
@@ -149,7 +190,7 @@
     <section id="tab-standings" class="tab-panel hidden">
       <div class="card">
         <h2>Süper Lig Puan Durumu (34 Hafta)</h2>
-        <div class="muted">Yeşil: İlk 4 (Avrupa) · Kırmızı: Küme Hattı</div>
+        <div class="muted">Altın: İlk 5 (Gol Bildirimi) · Yeşil: İlk 4 · Kırmızı: Küme Hattı</div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -194,7 +235,6 @@
     </div>
   </main>
 
-  <!-- MAÇ ÖNCESİ BASIN -->
   <div id="pressModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="eyebrow">BASIN TOPLANTISI · MAÇ ÖNCESİ</div>
@@ -204,7 +244,6 @@
     </div>
   </div>
 
-  <!-- 45' DEVRE ARASI SOYUNMA ODASI -->
   <div id="halftimeModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="eyebrow">45' DEVRE ARASI · SOYUNMA ODASI</div>
@@ -213,7 +252,6 @@
     </div>
   </div>
 
-  <!-- GOL / YENİLEN GOL ANİMASYONU -->
   <div id="goalBanner" class="goal-banner hidden">
     <div id="goalBannerTitle" class="goal-title">GOOOOOL!</div>
     <div id="goalBannerSub" class="goal-sub">Oyuncu · 00'</div>
