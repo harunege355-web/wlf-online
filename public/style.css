@@ -28,6 +28,7 @@ body {
 .pitch-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
 .pitch-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; font-weight: 700; }
 .pitch-board {
+  gap: 14px;
   position: relative;
   min-height: 460px;
   border-radius: 12px;
@@ -164,3 +165,155 @@ input, select { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px
   0% { transform: translate(-50%, -18px) scale(0.8); opacity: 0; }
   100% { transform: translate(-50%, 0) scale(1); opacity: 1; }
 }
+
+.player-node.pos-gk { border-color: #38bdf8; }
+.player-node.pos-df { border-color: #4ade80; }
+.player-node.pos-mf { border-color: #facc15; }
+.player-node.pos-fw { border-color: #f87171; }
+.player-node .p-slot { font-size: 9.5px; letter-spacing: 0.6px; text-transform: uppercase; color: #cbd5e1; font-weight: 800; }
+.player-node.mismatch { border-style: dashed; opacity: 0.92; }
+
+.player-node[draggable="true"], .squad-row[draggable="true"] { user-select: none; }
+.player-node.dragging, .squad-row.dragging { opacity: 0.45; transform: scale(0.96); }
+.player-node.drag-over, .squad-row.drag-over {
+  outline: 2px dashed #fde047;
+  outline-offset: 2px;
+  background: rgba(250, 204, 21, 0.16);
+}
+.bench-dropzone {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.45);
+  border-radius: 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.bench-dropzone.drag-over {
+  border-color: #fde047;
+  background: rgba(250, 204, 21, 0.14);
+  color: #fde047;
+}
+
+.stadium-wrap {
+  position: relative;
+  min-height: 235px;
+  border-radius: 16px;
+  border: 1px solid rgba(168, 85, 247, 0.45);
+  background: radial-gradient(circle at 50% 10%, #24154b, #090d16 75%);
+  overflow: hidden;
+}
+.stadium-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.stadium-overlay {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, rgba(7,11,20,0.42) 0%, rgba(7,11,20,0.72) 65%, rgba(7,11,20,0.92) 100%);
+}
+.stadium-top-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 18px 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.day-pill {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.stadium-wrap.crowd-off .stadium-canvas,
+.stadium-wrap.crowd-off .chant-ticker,
+.stadium-wrap.crowd-off .crowd-pill { display: none; }
+.fixture-days-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+}
+.day-filter.active {
+  background: var(--gold);
+  color: #090d16;
+  border-color: transparent;
+}
+.fixture-days-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+@media (max-width: 900px) { .fixture-days-grid { grid-template-columns: 1fr; } }
+.day-col {
+  background: rgba(9, 13, 22, 0.65);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+.day-col-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--gold);
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+}
+.fixture-mini {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255,255,255,0.04);
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.fixture-mini.mine {
+  border: 1px solid var(--gold);
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.transfer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 14px;
+}
+@media (max-width: 900px) { .transfer-grid { grid-template-columns: 1fr; } }
+.deal-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: rgba(9, 13, 22, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+}
+.deal-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.deal-ACCEPTED { background: rgba(22, 163, 74, 0.25); color: #86efac; }
+.deal-COUNTERED { background: rgba(245, 158, 11, 0.25); color: #fde68a; }
+.deal-REJECTED { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+.deal-PENDING { background: rgba(56, 189, 248, 0.25); color: #bae6fd; }
+
+.form-pill { display: inline-block; padding: 2px 5px; border-radius: 4px; font-size: 10px; font-weight: 800; margin-right: 2px; }
+.form-G { background: rgba(22,163,74,0.3); color: #86efac; }
+.form-B { background: rgba(245,158,11,0.3); color: #fde68a; }
+.form-M { background: rgba(239,68,68,0.3); color: #fca5a5; }
+.log-filter.active { background: var(--gold); color: #090d16; border-color: transparent; }

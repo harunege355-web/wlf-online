@@ -1,3 +1,127 @@
+
+let selectedDayFilter = 'ALL';
+let selectedLogFilter = 'ALL';
+let stadiumAnimFrame = null;
+let stadiumHypeEnergy = 0.45;
+const stadiumParticles = [];
+
+function spawnGoalConfetti(count = 48) {
+  for (let i = 0; i < count; i++) {
+    stadiumParticles.push({
+      x: 480 + (Math.random() - 0.5) * 260,
+      y: 95 + (Math.random() - 0.5) * 40,
+      vx: (Math.random() - 0.5) * 7.5,
+      vy: -2.5 - Math.random() * 5.2,
+      life: 1.0,
+      color: ['#fde047', '#a855f7', '#22c55e', '#38bdf8', '#f97316'][i % 5],
+      size: 3 + Math.random() * 4
+    });
+  }
+  stadiumHypeEnergy = 1.0;
+}
+
+function startStadiumCanvasLoop() {
+  const canvas = document.getElementById('stadiumCanvas');
+  if (!canvas || stadiumAnimFrame) return;
+  const ctx = canvas.getContext('2d');
+  let t = 0;
+
+  function draw() {
+    t += 0.045;
+    stadiumHypeEnergy = Math.max(0.35, stadiumHypeEnergy - 0.004);
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Stadyum projektör ışıkları
+    const beamAlpha = 0.12 + stadiumHypeEnergy * 0.14;
+    for (const bx of [w * 0.18, w * 0.5, w * 0.82]) {
+      const grad = ctx.createLinearGradient(bx, 0, bx + Math.sin(t + bx) * 45, h);
+      grad.addColorStop(0, `rgba(253, 224, 71, ${beamAlpha})`);
+      grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bx - 22, 0);
+      ctx.lineTo(bx + 22, 0);
+      ctx.lineTo(bx + 135, h);
+      ctx.lineTo(bx - 135, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Dalgalanan taraftar tribünü (üst ve alt şerit)
+    const cols = 48;
+    const colW = w / cols;
+    const palette = ['#7c3aed', '#f59e0b', '#16a34a', '#ef4444', '#38bdf8'];
+    for (let i = 0; i < cols; i++) {
+      const wave = Math.sin(t * 2.1 + i * 0.38) * (7 + stadiumHypeEnergy * 11);
+      const color = palette[i % palette.length];
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.58 + 0.25 * Math.sin(t * 3 + i);
+      ctx.fillRect(i * colW, 10 + wave, colW - 2, 22);
+      ctx.fillRect(i * colW, h - 38 - wave * 0.7, colW - 2, 22);
+    }
+    ctx.globalAlpha = 1;
+
+    // Konfeti / meşale kıvılcımları
+    for (let i = stadiumParticles.length - 1; i >= 0; i--) {
+      const p = stadiumParticles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += 0.14;
+      p.life -= 0.018;
+      if (p.life <= 0) {
+        stadiumParticles.splice(i, 1);
+        continue;
+      }
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+
+    stadiumAnimFrame = requestAnimationFrame(draw);
+  }
+  stadiumAnimFrame = requestAnimationFrame(draw);
+}
+
+function renderWeekFixtures(room) {
+  const grid = document.getElementById('weekFixturesGrid');
+  if (!grid || !room) return;
+  const weekNum = Math.min(34, room.currentWeek);
+  const weekObj = room.schedule[weekNum - 1];
+  if (!weekObj) return;
+
+  const teamMap = Object.fromEntries((room.teams || teamsCache).map((t) => [t.id, t]));
+  const prog = (room.weekProgress && room.weekProgress[weekNum]) || {};
+  const days = selectedDayFilter === 'ALL' ? ['Cmt', 'Paz', 'Pzt'] : [selectedDayFilter];
+  const dayNames = { Cmt: 'Cumartesi', Paz: 'Pazar', Pzt: 'Pazartesi' };
+
+  grid.innerHTML = days.map((d) => {
+    const matches = weekObj.matches.filter((m) => (m.matchDay || 'Cmt') === d);
+    const items = matches.map((m) => {
+      const live = prog[m.id] || m;
+      const isMine = m.homeId === myTeamId || m.awayId === myTeamId;
+      const hShort = teamMap[m.homeId]?.short || m.homeId;
+      const aShort = teamMap[m.awayId]?.short || m.awayId;
+      const scoreText = live.played ? `${live.homeScore} - ${live.awayScore}` : (live.minute ? `${live.minute}' ${live.homeScore}-${live.awayScore}` : 'VS');
+      return `<div class="fixture-mini ${isMine ? 'mine' : ''}">
+        <span>${hShort} - ${aShort}</span>
+        <strong>${scoreText}</strong>
+      </div>`;
+    }).join('');
+    return `<div class="day-col"><div class="day-col-title"><span>${dayNames[d]}</span><span>${matches.length} maç</span></div>${items || '<div class="muted">Maç yok</div>'}</div>`;
+  }).join('');
+}
+
+document.querySelectorAll('.day-filter').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedDayFilter = btn.dataset.day;
+    document.querySelectorAll('.day-filter').forEach((b) => b.classList.toggle('active', b.dataset.day === selectedDayFilter));
+    if (currentRoom) renderWeekFixtures(currentRoom);
+  });
+});
+
 let ws = null;
 let teamsCache = [];
 let selectedMode = 'CAREER';
@@ -22,10 +146,46 @@ let draftTimerInterval = null;
 let draftXIIds = [];
 let selectedSwapPlayerId = null;
 
-const FORMATION_ROWS = {
-  '4-3-3': [3, 3, 4, 1],
-  '4-2-3-1': [1, 3, 2, 4, 1],
-  '3-5-2': [2, 5, 3, 1]
+const FORMATION_SLOTS = {
+  '4-3-3': [
+    { label: 'SLV', pos: 'FV', row: 0 },
+    { label: 'SNT', pos: 'FV', row: 0 },
+    { label: 'SĞV', pos: 'FV', row: 0 },
+    { label: 'MO',  pos: 'OS', row: 1 },
+    { label: 'MDO', pos: 'OS', row: 1 },
+    { label: 'MO2', pos: 'OS', row: 1 },
+    { label: 'SLB', pos: 'DF', row: 2 },
+    { label: 'STP', pos: 'DF', row: 2 },
+    { label: 'STP2',pos: 'DF', row: 2 },
+    { label: 'SĞB', pos: 'DF', row: 2 },
+    { label: 'KL',  pos: 'KL', row: 3 }
+  ],
+  '4-2-3-1': [
+    { label: 'SNT', pos: 'FV', row: 0 },
+    { label: 'SLK', pos: 'OS', row: 1 },
+    { label: 'OOS', pos: 'OS', row: 1 },
+    { label: 'SĞK', pos: 'OS', row: 1 },
+    { label: 'MDO', pos: 'OS', row: 2 },
+    { label: 'MDO2',pos: 'OS', row: 2 },
+    { label: 'SLB', pos: 'DF', row: 3 },
+    { label: 'STP', pos: 'DF', row: 3 },
+    { label: 'STP2',pos: 'DF', row: 3 },
+    { label: 'SĞB', pos: 'DF', row: 3 },
+    { label: 'KL',  pos: 'KL', row: 4 }
+  ],
+  '3-5-2': [
+    { label: 'FV',  pos: 'FV', row: 0 },
+    { label: 'FV2', pos: 'FV', row: 0 },
+    { label: 'SLK', pos: 'OS', row: 1 },
+    { label: 'MO',  pos: 'OS', row: 1 },
+    { label: 'OOS', pos: 'OS', row: 1 },
+    { label: 'MO2', pos: 'OS', row: 1 },
+    { label: 'SĞK', pos: 'OS', row: 1 },
+    { label: 'STP', pos: 'DF', row: 2 },
+    { label: 'STP2',pos: 'DF', row: 2 },
+    { label: 'STP3',pos: 'DF', row: 2 },
+    { label: 'KL',  pos: 'KL', row: 3 }
+  ]
 };
 
 const CHANTS = [
@@ -167,6 +327,7 @@ function showGoalAnimation(isConceded, scorer, minute) {
   title.textContent = isConceded ? 'GOL YEDİK!' : 'GOOOOOL!';
   sub.textContent = `${scorer} · ${minute}'`;
   banner.classList.remove('hidden');
+  spawnGoalConfetti(isConceded ? 24 : 64);
   playGoalChime(isConceded);
   pulseStadium(isConceded ? `Rakip tribün coştu! ${scorer} (${minute}')` : `GOOOOL! ${scorer} stadyumu yıktı (${minute}')!`, true);
   setTimeout(() => banner.classList.add('hidden'), 2200);
@@ -246,24 +407,53 @@ function getMyWeekMatch(room) {
   return { weekNum, match: prog || tpl, alreadyPlayed: Boolean(prog && prog.played) };
 }
 
+function assignPlayersToSlots(xiPlayers, formation) {
+  const slots = FORMATION_SLOTS[formation] || FORMATION_SLOTS['4-3-3'];
+  const remaining = [...xiPlayers];
+  const assignments = slots.map((s) => ({ slot: s, player: null }));
+
+  // 1) Önce birebir mevki eşleşmesi
+  for (const a of assignments) {
+    const idx = remaining.findIndex((p) => p.pos === a.slot.pos);
+    if (idx !== -1) {
+      a.player = remaining.splice(idx, 1)[0];
+    }
+  }
+  // 2) Kalan oyuncuları boş slotlara yerleştir
+  for (const a of assignments) {
+    if (!a.player && remaining.length) {
+      a.player = remaining.shift();
+    }
+  }
+  return assignments;
+}
+
 function renderPitchBoard(xiPlayers, formation) {
   const board = document.getElementById('pitchBoard');
-  const counts = FORMATION_ROWS[formation] || FORMATION_ROWS['4-3-3'];
-  let offset = 0;
-  const rowsHtml = counts.map((cnt) => {
-    const slice = xiPlayers.slice(offset, offset + cnt);
-    offset += cnt;
-    const nodes = slice.map((p) => {
-      const sel = selectedSwapPlayerId === p.id ? 'selected' : '';
-      const tag = p.injuredWeeks ? 'SAK' : p.bannedWeeks ? 'CEZ' : p.pos;
+  const slots = FORMATION_SLOTS[formation] || FORMATION_SLOTS['4-3-3'];
+  const maxRow = Math.max(...slots.map((s) => s.row));
+  const assignments = assignPlayersToSlots(xiPlayers, formation);
+
+  const rowsHtml = [];
+  for (let r = 0; r <= maxRow; r++) {
+    const rowItems = assignments.filter((a) => a.slot.row === r);
+    const nodes = rowItems.map(({ slot, player }) => {
+      if (!player) {
+        return `<div class="player-node mismatch"><div class="p-slot">${slot.label}</div><div class="p-name">Boş</div></div>`;
+      }
+      const sel = selectedSwapPlayerId === player.id ? 'selected' : '';
+      const posClass = player.pos === 'KL' ? 'pos-gk' : player.pos === 'DF' ? 'pos-df' : player.pos === 'OS' ? 'pos-mf' : 'pos-fw';
+      const mismatchClass = player.pos !== slot.pos ? 'mismatch' : '';
+      const statusTag = player.injuredWeeks ? 'SAK' : player.bannedWeeks ? 'CEZ' : player.ovr;
       return `
-        <div class="player-node ${sel}" onclick="selectForSwap('${p.id}')">
-          <div class="p-ovr">${tag} · ${p.ovr}</div>
-          <div class="p-name">${p.name}</div>
+        <div class="player-node ${posClass} ${mismatchClass} ${sel}" data-pid="${player.id}" onclick="selectForSwap('${player.id}')">
+          <div class="p-slot">${slot.label} · ${player.pos}</div>
+          <div class="p-ovr">${statusTag}</div>
+          <div class="p-name">${player.name}</div>
         </div>`;
     }).join('');
-    return `<div class="pitch-row">${nodes}</div>`;
-  });
+    rowsHtml.push(`<div class="pitch-row">${nodes}</div>`);
+  }
   board.innerHTML = rowsHtml.join('');
 }
 
@@ -298,12 +488,13 @@ function renderTacticsScreen(room) {
     .map((p) => {
       const disabled = (p.injuredWeeks || 0) > 0 || (p.bannedWeeks || 0) > 0;
       const sel = selectedSwapPlayerId === p.id ? 'selected' : '';
-      return `<div class="squad-row ${sel}">
+      return `<div class="squad-row ${sel}" data-pid="${p.id}">
         <span><strong>${p.name}</strong> <span class="muted">(${p.pos} · ${p.ovr})</span></span>
         <button class="btn btn-accent" ${disabled ? 'disabled' : ''} onclick="selectForSwap('${p.id}')">${selectedSwapPlayerId === p.id ? 'Seçildi' : 'Değiş / Al'}</button>
       </div>`;
     })
     .join('');
+  bindDragAndDrop();
 }
 
 function selectForSwap(playerId) {
@@ -501,9 +692,13 @@ function stepLocalMatch() {
   if (Math.random() < 0.012) {
     const target = mySquad[Math.floor(Math.random() * Math.min(11, mySquad.length))];
     if (target) {
-      if (Math.random() < 0.55) {
+      const rCard = Math.random();
+      if (rCard < 0.4) {
         target.injuredWeeks = 1;
         localMatch.events.unshift({ minute: localMatch.minute, type: 'INJ', text: `${localMatch.minute}' SAKATLIK: ${target.name} (1 hafta)` });
+      } else if (rCard < 0.72) {
+        target.yellowCard = true;
+        localMatch.events.unshift({ minute: localMatch.minute, type: 'YEL', text: `${localMatch.minute}' SARI KART: ${target.name}` });
       } else {
         target.bannedWeeks = 1;
         redCardsInMatch += 1;
@@ -524,7 +719,8 @@ function stepLocalMatch() {
       stamina: p.stamina,
       injuredWeeks: p.injuredWeeks || 0,
       bannedWeeks: p.bannedWeeks || 0,
-      rating: p.rating || 6.5
+      rating: p.rating || 6.5,
+      yellowCard: Boolean(p.yellowCard)
     }));
     ws.send(JSON.stringify({ type: 'submit_my_match', week: localMatch.weekNum, match: localMatch, squadUpdates }));
   }
@@ -568,6 +764,7 @@ function populateSubSelects() {
       return `<div class="rating-row"><span>${p.name}${tag}</span><strong>${(p.rating ?? 6.5).toFixed(1)} · ${Math.round(p.stamina ?? 100)}%</strong></div>`;
     })
     .join('');
+  bindDragAndDrop();
 }
 
 function renderMyMatchUI() {
@@ -579,7 +776,9 @@ function renderMyMatchUI() {
   applyTeamLogo(document.getElementById('homeLogo'), localMatch.homeId);
   applyTeamLogo(document.getElementById('awayLogo'), localMatch.awayId);
 
-  document.getElementById('myMatchTitle').textContent = `Hafta ${localMatch.weekNum} — Senin Maçın`;
+  const dayBadge = document.getElementById('matchDayBadge');
+  if (dayBadge) dayBadge.textContent = `Gün: ${localMatch.matchDay || 'Cmt'}`;
+  document.getElementById('myMatchTitle').textContent = `Hafta ${localMatch.weekNum} (${localMatch.matchDay || 'Cmt'}) — Senin Maçın`;
   document.getElementById('homeName').textContent = h?.name || localMatch.homeId;
   document.getElementById('awayName').textContent = a?.name || localMatch.awayId;
   document.getElementById('homePowerBadge').textContent = `OVR ${currentRoom.effectivePowers?.[localMatch.homeId] ?? h?.power ?? '-'}`;
@@ -640,6 +839,8 @@ document.getElementById('subBtn').addEventListener('click', () => {
     type: 'SUB',
     text: `${localMatch.minute || 0}' Değişiklik: ${inP.name} girdi, ${outP.name} çıktı.`
   });
+  startStadiumCanvasLoop();
+  renderWeekFixtures(room);
   populateSubSelects();
   renderMyMatchUI();
 });
@@ -690,19 +891,26 @@ function renderCareer(room) {
       events: match.events || []
     };
   }
+  startStadiumCanvasLoop();
+  renderWeekFixtures(room);
   populateSubSelects();
   renderMyMatchUI();
 
+  const sBadge = document.getElementById('seasonBadge');
+  if (sBadge) sBadge.textContent = `Sezon ${room.season || 1}`;
   document.getElementById('standingsBody').innerHTML = (room.standings || [])
     .map((s, i) => {
       const cls = i < 4 ? 'ucl-row' : i < 5 ? 'top5-row' : i >= 15 ? 'rel-row' : '';
+      const formArr = (room.formHistory && room.formHistory[s.teamId]) || [];
+      const formHtml = formArr.map((r) => `<span class="form-pill form-${r}">${r}</span>`).join('') || '<span class="muted">-</span>';
       return `<tr class="${cls}">
         <td>${i + 1}</td><td>${s.name}</td><td>${s.played}</td><td>${s.won}</td>
-        <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gf}</td><td>${s.ga}</td><td>${s.gd}</td><td><strong>${s.pts}</strong></td>
+        <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gf}</td><td>${s.ga}</td><td>${s.gd}</td><td>${formHtml}</td><td><strong>${s.pts}</strong></td>
       </tr>`;
     })
     .join('');
 
+  renderClubNegotiations(room);
   document.getElementById('marketList').innerHTML = (room.market || [])
     .map((p) => {
       const nextBid = p.highestBid + 2;
@@ -718,9 +926,15 @@ function renderCareer(room) {
     })
     .join('');
 
-  document.getElementById('feedList').innerHTML = (room.feed || [])
+  const filteredFeed = (room.feed || []).filter((f) => {
+    if (selectedLogFilter === 'TRANSFER') return /TRANSFER|KİRALAMA|SERBEST|TEKLİF|GÖRÜŞME/i.test(f.text);
+    if (selectedLogFilter === 'MATCH') return /Hafta|CEZA|SAKATLIK|GOL|SEZON/i.test(f.text);
+    return true;
+  });
+  document.getElementById('feedList').innerHTML = filteredFeed
     .map((f) => `<li><strong>[${f.time}]</strong> ${f.text}</li>`)
     .join('');
+  bindDragAndDrop();
 }
 
 function startDraftCountdown(deadline) {
@@ -837,6 +1051,21 @@ function connect() {
       renderRoom(msg.room);
     } else if (msg.type === 'goal_toast') {
       showGoalToast(msg);
+    } else if (msg.type === 'save_snapshot' && msg.snapshot) {
+      const blob = new Blob([JSON.stringify(msg.snapshot, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `wlf-${msg.snapshot.code}-s${msg.snapshot.season || 1}-w${msg.snapshot.currentWeek || 1}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } else if (msg.type === 'transfer_result') {
+      const fb = document.getElementById('transferFeedback');
+      if (fb && msg.deal) {
+        fb.textContent = msg.deal.status === 'ACCEPTED'
+          ? `Transfer tamamlandı: ${msg.deal.playerName} kadroya katıldı!`
+          : `Kulüp karşı teklif verdi: €${msg.deal.counterFee}M`;
+      }
     } else if (msg.type === 'error') {
       connStatus.textContent = msg.message;
     }
@@ -849,3 +1078,247 @@ function connect() {
 }
 
 connect();
+
+let draggedPlayerId = null;
+
+function swapPlayers(sourceId, targetId) {
+  if (!currentRoom || !sourceId || !targetId || sourceId === targetId) return;
+  const squad = currentRoom.squads[myTeamId] || [];
+  const srcObj = squad.find((p) => p.id === sourceId);
+  const tgtObj = squad.find((p) => p.id === targetId);
+  if (!srcObj || !tgtObj) return;
+  if ((srcObj.injuredWeeks || 0) > 0 || (srcObj.bannedWeeks || 0) > 0) return;
+  if ((tgtObj.injuredWeeks || 0) > 0 || (tgtObj.bannedWeeks || 0) > 0) return;
+
+  const aIdx = draftXIIds.indexOf(sourceId);
+  const bIdx = draftXIIds.indexOf(targetId);
+
+  if (aIdx !== -1 && bIdx !== -1) {
+    [draftXIIds[aIdx], draftXIIds[bIdx]] = [draftXIIds[bIdx], draftXIIds[aIdx]];
+  } else if (aIdx !== -1 && bIdx === -1) {
+    draftXIIds[aIdx] = targetId;
+  } else if (aIdx === -1 && bIdx !== -1) {
+    draftXIIds[bIdx] = sourceId;
+  }
+  selectedSwapPlayerId = null;
+  renderTacticsScreen(currentRoom);
+}
+
+function movePlayerToBench(playerId) {
+  if (!currentRoom || !playerId) return;
+  const idx = draftXIIds.indexOf(playerId);
+  if (idx === -1) return;
+  const squad = currentRoom.squads[myTeamId] || [];
+  const xiSet = new Set(draftXIIds);
+  const candidate = squad.find(
+    (p) => !xiSet.has(p.id) && (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0
+  );
+  if (!candidate) return;
+  draftXIIds[idx] = candidate.id;
+  selectedSwapPlayerId = null;
+  renderTacticsScreen(currentRoom);
+}
+
+function bindDragAndDrop() {
+  const draggables = document.querySelectorAll('#pitchBoard .player-node[data-pid], #benchList .squad-row[data-pid]');
+  draggables.forEach((el) => {
+    el.setAttribute('draggable', 'true');
+    el.addEventListener('dragstart', (e) => {
+      draggedPlayerId = el.dataset.pid;
+      el.classList.add('dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', draggedPlayerId);
+      }
+    });
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragging');
+      document.querySelectorAll('.drag-over').forEach((n) => n.classList.remove('drag-over'));
+      draggedPlayerId = null;
+    });
+    el.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      el.classList.add('drag-over');
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.classList.remove('drag-over');
+      const srcId = draggedPlayerId || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+      const tgtId = el.dataset.pid;
+      if (srcId && tgtId && srcId !== tgtId) swapPlayers(srcId, tgtId);
+    });
+  });
+
+  const benchCard = document.querySelector('#tab-tactics .squad-card');
+  if (benchCard && !document.getElementById('benchDropzone')) {
+    const dz = document.createElement('div');
+    dz.id = 'benchDropzone';
+    dz.className = 'bench-dropzone';
+    dz.textContent = 'Sahadaki oyuncuyu buraya sürükleyerek yedekle değiştir';
+    benchCard.appendChild(dz);
+  }
+  const dz = document.getElementById('benchDropzone');
+  if (dz) {
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag-over'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('drag-over');
+      const srcId = draggedPlayerId || (e.dataTransfer && e.dataTransfer.getData('text/plain'));
+      if (srcId) movePlayerToBench(srcId);
+    });
+  }
+}
+
+
+function renderClubNegotiations(room) {
+  const teamSel = document.getElementById('transferTeamSelect');
+  const targetSel = document.getElementById('transferTargetPlayerSelect');
+  const swapSel = document.getElementById('transferSwapPlayerSelect');
+  const dealsBox = document.getElementById('transferDealsList');
+  if (!teamSel || !targetSel || !swapSel || !dealsBox || !room) return;
+
+  const prevTeam = teamSel.value;
+  const otherTeams = (room.teams || teamsCache).filter((t) => t.id !== myTeamId);
+  teamSel.innerHTML = otherTeams.map((t) => `<option value="${t.id}">${t.name} (OVR ${t.power})</option>`).join('');
+  if (prevTeam && otherTeams.some((t) => t.id === prevTeam)) teamSel.value = prevTeam;
+
+  const chosenTeamId = teamSel.value || (otherTeams[0] && otherTeams[0].id);
+  const targetSquad = (chosenTeamId && room.squads && room.squads[chosenTeamId]) || [];
+  targetSel.innerHTML = targetSquad
+    .map((p) => {
+      const est = Math.max(4, Math.round((p.ovr - 62) * 1.45));
+      return `<option value="${p.id}">${p.name} (${p.pos} · ${p.ovr} · ~€${est}M)</option>`;
+    })
+    .join('');
+
+  const mySquad = (room.squads && room.squads[myTeamId]) || [];
+  swapSel.innerHTML = '<option value="">Takas oyuncusu ekleme (opsiyonel)</option>' +
+    mySquad.slice(11).map((p) => `<option value="${p.id}">${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
+
+  const deals = room.transfers || [];
+  if (!deals.length) {
+    dealsBox.innerHTML = '<div class="muted">Henüz kulüp görüşmesi yok.</div>';
+  } else {
+    dealsBox.innerHTML = deals.map((d) => {
+      let actions = '';
+      if (d.status === 'PENDING' && d.targetTeamId === myTeamId) {
+        actions = `
+          <div class="controls-row">
+            <button class="btn btn-primary" onclick="respondTransfer('${d.id}', 'ACCEPT')">Kabul</button>
+            <button class="btn btn-ghost" onclick="respondTransfer('${d.id}', 'COUNTER', ${d.offerFee + 4})">+€4M İste</button>
+            <button class="btn btn-ghost" onclick="respondTransfer('${d.id}', 'REJECT')">Red</button>
+          </div>`;
+      } else if (d.status === 'COUNTERED' && d.fromTeamId === myTeamId && d.counterFee) {
+        actions = `<button class="btn btn-accent" onclick="proposeCounterAccept('${d.targetTeamId}', '${d.playerId}', ${d.counterFee})">Karşı Teklifi Kabul (€${d.counterFee}M)</button>`;
+      }
+      return `
+        <div class="deal-card">
+          <div>
+            <strong>${d.playerName}</strong> <span class="muted">(${d.playerPos} · ${d.playerOvr})</span>
+            <div class="muted">${d.fromTeamName} → ${d.targetTeamName} · €${d.offerFee}M${d.offerPlayerName ? ' + ' + d.offerPlayerName : ''}${d.counterFee ? ' · Karşı: €' + d.counterFee + 'M' : ''}</div>
+          </div>
+          <div class="controls-row">
+            <span class="deal-badge deal-${d.status}">${d.status}</span>
+            ${actions}
+          </div>
+        </div>`;
+    }).join('');
+  }
+}
+
+document.getElementById('transferTeamSelect')?.addEventListener('change', () => {
+  if (currentRoom) renderClubNegotiations(currentRoom);
+});
+
+document.getElementById('sendTransferBtn')?.addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const targetTeamId = document.getElementById('transferTeamSelect').value;
+  const playerId = document.getElementById('transferTargetPlayerSelect').value;
+  const offerPlayerId = document.getElementById('transferSwapPlayerSelect').value || null;
+  const offerFee = Number(document.getElementById('transferFeeInput').value || 0);
+  if (!targetTeamId || !playerId || offerFee <= 0) return;
+  ws.send(JSON.stringify({ type: 'propose_transfer', targetTeamId, playerId, offerFee, offerPlayerId }));
+});
+
+function respondTransfer(dealId, action, counterFee) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'respond_transfer', dealId, action, counterFee }));
+  }
+}
+function proposeCounterAccept(targetTeamId, playerId, offerFee) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'propose_transfer', targetTeamId, playerId, offerFee, offerPlayerId: null }));
+  }
+}
+window.respondTransfer = respondTransfer;
+window.proposeCounterAccept = proposeCounterAccept;
+
+
+function renderLoansAndFreeAgents(room) {
+  const loansBox = document.getElementById('loansList');
+  const faBox = document.getElementById('freeAgentsList');
+  if (loansBox) {
+    const loans = room.loans || [];
+    loansBox.innerHTML = loans.length
+      ? loans.map((l) => `<div class="deal-card"><div><strong>${l.playerName}</strong> <span class="muted">(${l.fromTeamName} ← ${l.toTeamName})</span><div class="muted">€${l.loanFee}M · %${l.wageShare} maaş${l.buyOption ? ' · Opsiyon €' + l.buyOption + 'M' : ''}</div></div><span class="deal-badge deal-${l.status}">${l.status}</span></div>`).join('')
+      : '<div class="muted">Aktif kiralama yok.</div>';
+  }
+  if (faBox) {
+    const agents = room.freeAgents || [];
+    faBox.innerHTML = agents.length
+      ? agents.map((a) => `<div class="market-item"><div><strong>${a.name}</strong> <span class="muted">(${a.pos} · ${a.ovr} · İmza €${a.wage}M)</span></div><div class="controls-row"><button class="btn btn-primary" onclick="signFreeAgent('${a.id}', 'STAR')">İlk 11 İmza</button><button class="btn btn-ghost" onclick="signFreeAgent('${a.id}', 'ROTATION')">Rotasyon</button></div></div>`).join('')
+      : '<div class="muted">Serbest oyuncu havuzu boş.</div>';
+  }
+}
+
+const origRenderClubNeg = renderClubNegotiations;
+renderClubNegotiations = function(room) {
+  origRenderClubNeg(room);
+  renderLoansAndFreeAgents(room);
+};
+
+document.getElementById('sendLoanBtn')?.addEventListener('click', () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const targetTeamId = document.getElementById('transferTeamSelect').value;
+  const playerId = document.getElementById('transferTargetPlayerSelect').value;
+  const loanFee = Number(document.getElementById('loanFeeInput').value || 2);
+  const wageShare = Number(document.getElementById('loanWageInput').value || 50);
+  const buyOption = Number(document.getElementById('loanBuyInput').value || 0);
+  if (!targetTeamId || !playerId) return;
+  ws.send(JSON.stringify({ type: 'propose_loan', targetTeamId, playerId, loanFee, wageShare, buyOption }));
+});
+
+function signFreeAgent(agentId, role) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'sign_free_agent', agentId, role }));
+  }
+}
+window.signFreeAgent = signFreeAgent;
+
+document.querySelectorAll('.log-filter').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    selectedLogFilter = btn.dataset.log;
+    document.querySelectorAll('.log-filter').forEach((b) => b.classList.toggle('active', b.dataset.log === selectedLogFilter));
+    if (currentRoom) renderCareer(currentRoom);
+  });
+});
+
+document.getElementById('exportSaveBtn')?.addEventListener('click', () => {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'export_save' }));
+});
+
+document.getElementById('importSaveInput')?.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const snapshot = JSON.parse(String(reader.result || '{}'));
+      ws.send(JSON.stringify({ type: 'import_save', snapshot }));
+    } catch {}
+  };
+  reader.readAsText(file);
+});
