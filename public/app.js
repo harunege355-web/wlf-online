@@ -669,6 +669,7 @@ function stepLocalMatch() {
         player: scorer?.name || 'Oyuncu',
         text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${localMatch.homeId})`
       });
+      spawnPitchShotEffect(false, false);
       showGoalAnimation(!isHomeMine, scorer?.name || 'Oyuncu', localMatch.minute);
     }
   }
@@ -685,6 +686,7 @@ function stepLocalMatch() {
         player: scorer?.name || 'Oyuncu',
         text: `${localMatch.minute}' GOL! ${scorer?.name || 'Oyuncu'} (${localMatch.awayId})`
       });
+      spawnPitchShotEffect(false, false);
       showGoalAnimation(isHomeMine, scorer?.name || 'Oyuncu', localMatch.minute);
     }
   }
@@ -693,6 +695,7 @@ function stepLocalMatch() {
     const target = mySquad[Math.floor(Math.random() * Math.min(11, mySquad.length))];
     if (target) {
       const rCard = Math.random();
+      triggerScreenShake('stadiumBox');
       if (rCard < 0.4) {
         target.injuredWeeks = 1;
         localMatch.events.unshift({ minute: localMatch.minute, type: 'INJ', text: `${localMatch.minute}' SAKATLIK: ${target.name} (1 hafta)` });
@@ -1322,3 +1325,121 @@ document.getElementById('importSaveInput')?.addEventListener('change', (e) => {
   };
   reader.readAsText(file);
 });
+
+
+const pitchTrails = [];
+const pitchRings = [];
+let pitchFxFrame = null;
+
+function triggerScreenShake(targetId = 'stadiumBox') {
+  const el = document.getElementById(targetId);
+  if (!el) return;
+  el.classList.remove('shake-hit');
+  void el.offsetWidth;
+  el.classList.add('shake-hit');
+  setTimeout(() => el.classList.remove('shake-hit'), 420);
+}
+
+function triggerGoalVignette(isConceded) {
+  let vig = document.getElementById('goalVignette');
+  if (!vig) {
+    vig = document.createElement('div');
+    vig.id = 'goalVignette';
+    vig.className = 'goal-vignette';
+    document.body.appendChild(vig);
+  }
+  vig.classList.toggle('conceded', Boolean(isConceded));
+  vig.classList.add('active');
+  setTimeout(() => vig.classList.remove('active'), 950);
+}
+
+function spawnPitchShotEffect(isGoal = false, isDerby = false) {
+  const canvas = document.getElementById('pitchFxCanvas');
+  if (!canvas) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const x1 = w * (0.35 + Math.random() * 0.3);
+  const y1 = h * (0.55 + Math.random() * 0.25);
+  const x2 = w * (0.38 + Math.random() * 0.24);
+  const y2 = h * (0.08 + Math.random() * 0.12);
+  pitchTrails.push({
+    x1, y1, x2, y2,
+    life: 1.0,
+    color: isDerby ? '#fde047' : isGoal ? '#4ade80' : '#38bdf8'
+  });
+  pitchRings.push({
+    x: x2, y: y2, r: 8, maxR: isGoal ? 68 : 42, life: 1.0,
+    color: isGoal ? '#fde047' : '#f97316'
+  });
+}
+
+function startPitchFxLoop() {
+  const canvas = document.getElementById('pitchFxCanvas');
+  if (!canvas || pitchFxFrame) return;
+  const ctx = canvas.getContext('2d');
+
+  function loop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    for (let i = pitchTrails.length - 1; i >= 0; i--) {
+      const tr = pitchTrails[i];
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, tr.life);
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = 4;
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = tr.color;
+      ctx.beginPath();
+      ctx.moveTo(tr.x1, tr.y1);
+      ctx.lineTo(tr.x2, tr.y2);
+      ctx.stroke();
+      ctx.restore();
+      tr.life -= 0.035;
+      if (tr.life <= 0) pitchTrails.splice(i, 1);
+    }
+
+    for (let i = pitchRings.length - 1; i >= 0; i--) {
+      const rg = pitchRings[i];
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, rg.life);
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      rg.r += (rg.maxR - rg.r) * 0.16;
+      rg.life -= 0.032;
+      if (rg.life <= 0) pitchRings.splice(i, 1);
+    }
+
+    pitchFxFrame = requestAnimationFrame(loop);
+  }
+  pitchFxFrame = requestAnimationFrame(loop);
+}
+
+const origShowGoalAnim = showGoalAnimation;
+showGoalAnimation = function(isConceded, scorer, minute) {
+  const isDerby = Boolean(
+    localMatch &&
+    ['GS', 'FB', 'BJK', 'TS'].includes(localMatch.homeId) &&
+    ['GS', 'FB', 'BJK', 'TS'].includes(localMatch.awayId)
+  );
+  triggerGoalVignette(isConceded);
+  triggerScreenShake('stadiumBox');
+  spawnPitchShotEffect(true, isDerby);
+  origShowGoalAnim(isConceded, scorer, minute);
+};
+
+const origRenderMyMatchUI = renderMyMatchUI;
+renderMyMatchUI = function() {
+  origRenderMyMatchUI();
+  startPitchFxLoop();
+  const box = document.getElementById('stadiumBox');
+  if (box && localMatch) {
+    const isDerby =
+      ['GS', 'FB', 'BJK', 'TS'].includes(localMatch.homeId) &&
+      ['GS', 'FB', 'BJK', 'TS'].includes(localMatch.awayId);
+    box.classList.toggle('derby-glow', isDerby);
+  }
+};

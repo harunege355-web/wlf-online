@@ -317,3 +317,56 @@ input, select { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px
 .form-B { background: rgba(245,158,11,0.3); color: #fde68a; }
 .form-M { background: rgba(239,68,68,0.3); color: #fca5a5; }
 .log-filter.active { background: var(--gold); color: #090d16; border-color: transparent; }
+
+/* v14 Görsel Efektler */
+.pitch-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+  border-radius: 12px;
+}
+.tab-panel {
+  animation: tabFade 0.24s ease-out;
+}
+@keyframes tabFade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.shake-hit {
+  animation: screenShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+@keyframes screenShake {
+  10%, 90% { transform: translate3d(-2px, 1px, 0); }
+  20%, 80% { transform: translate3d(4px, -2px, 0); }
+  30%, 50%, 70% { transform: translate3d(-6px, 2px, 0); }
+  40%, 60% { transform: translate3d(6px, -2px, 0); }
+}
+.stadium-wrap.derby-glow {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(245,158,11,0.45), 0 0 38px rgba(168,85,247,0.35), 0 16px 40px rgba(0,0,0,0.6);
+}
+.goal-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 95;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  box-shadow: inset 0 0 130px 28px rgba(34, 197, 94, 0.55);
+}
+.goal-vignette.conceded {
+  box-shadow: inset 0 0 130px 28px rgba(239, 68, 68, 0.6);
+}
+.goal-vignette.active {
+  opacity: 1;
+}
+.player-node.selected {
+  animation: nodePulse 1.1s ease-in-out infinite alternate;
+}
+@keyframes nodePulse {
+  from { box-shadow: 0 0 0 2px rgba(253,224,71,0.35), 0 0 10px rgba(253,224,71,0.2); }
+  to { box-shadow: 0 0 0 4px rgba(253,224,71,0.7), 0 0 22px rgba(253,224,71,0.55); }
+}
