@@ -13,6 +13,10 @@ let morale = 75;
 let subsLeft = 5;
 let shoutBoost = { attack: 1.0, concede: 1.0 };
 let pressAskedForWeek = 0;
+let halftimeDoneForMatch = '';
+let soundEnabled = true;
+let redCardsInMatch = 0;
+let draftTimerInterval = null;
 
 const PRESS_QUESTIONS = [
   {
@@ -45,19 +49,46 @@ const instantSimBtn = document.getElementById('instantSimBtn');
 const pressModal = document.getElementById('pressModal');
 const pressBtn = document.getElementById('pressBtn');
 const closePressBtn = document.getElementById('closePressBtn');
+const halftimeModal = document.getElementById('halftimeModal');
+const soundToggleBtn = document.getElementById('soundToggleBtn');
 
 function wsUrl() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   return `${proto}//${location.host}`;
 }
 
+function playGoalChime(isConceded) {
+  if (!soundEnabled) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isConceded ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(isConceded ? 260 : 520, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(isConceded ? 140 : 780, ctx.currentTime + 0.32);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.38);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch {}
+}
+
+soundToggleBtn.addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  soundToggleBtn.textContent = soundEnabled ? 'Ses: Açık' : 'Ses: Kapalı';
+});
+
 function showGoalToast(payload) {
   const stack = document.getElementById('toastStack');
   const el = document.createElement('div');
-  el.className = 'toast-item';
-  el.innerHTML = `<strong>GOL! (H${payload.week} · ${payload.minute}')</strong><br/>${payload.scorer} — ${payload.matchLabel}`;
+  el.className = `toast-item ${payload.isDerby ? 'derby' : ''}`;
+  const prefix = payload.isDerby ? 'DERBİ GOLÜ!' : 'GOL!';
+  el.innerHTML = `<strong>${prefix} (H${payload.week} · ${payload.minute}')</strong><br/>${payload.scorer} — ${payload.matchLabel}`;
   stack.prepend(el);
-  setTimeout(() => el.remove(), 4500);
+  setTimeout(() => el.remove(), 4800);
 }
 
 function showGoalAnimation(isConceded, scorer, minute) {
@@ -68,7 +99,15 @@ function showGoalAnimation(isConceded, scorer, minute) {
   title.textContent = isConceded ? 'GOL YEDİK!' : 'GOOOOOL!';
   sub.textContent = `${scorer} · ${minute}'`;
   banner.classList.remove('hidden');
+  playGoalChime(isConceded);
   setTimeout(() => banner.classList.add('hidden'), 2200);
+}
+
+function applyTeamLogo(imgEl, teamId) {
+  if (!imgEl || !teamId) return;
+  imgEl.src = `/assets/${teamId}.png`;
+  imgEl.onload = () => imgEl.classList.remove('hidden');
+  imgEl.onerror = () => imgEl.classList.add('hidden');
 }
 
 function switchTab(tabName) {
@@ -115,26 +154,68 @@ function getMyWeekMatch(room) {
 }
 
 function pickScorer(squad) {
-  const outfield = squad.filter((p) => p.pos !== 'KL');
-  const pool = outfield.length ? outfield : squad;
+  const available = squad.filter((p) => p.pos !== 'KL' && (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0);
+  const pool = available.length ? available : squad;
   const weighted = [];
   for (const p of pool) {
     const w = p.pos === 'FV' ? 5 : p.pos === 'OS' ? 3 : 1;
     for (let i = 0; i < w; i++) weighted.push(p);
   }
-  return weighted[Math.floor(Math.random() * weighted.length)];
-}
-
-function pickCardPlayer(squad) {
-  const pool = squad.filter((p) => p.pos !== 'KL');
-  const list = pool.length ? pool : squad;
-  return list[Math.floor(Math.random() * list.length)];
+  const picked = weighted[Math.floor(Math.random() * weighted.length)];
+  if (picked) picked.rating = Math.min(9.9, Number(((picked.rating ?? 6.5) + 0.6).toFixed(1)));
+  return picked;
 }
 
 function mentalityMod(m) {
   if (m === 'OFFENSIVE') return { attack: 1.38, concede: 1.32 };
   if (m === 'DEFENSIVE') return { attack: 0.72, concede: 0.68 };
   return { attack: 1.0, concede: 1.0 };
+}
+
+function formationMod(form) {
+  if (form === '4-3-3') return { attack: 1.12, concede: 1.05 };
+  if (form === '3-5-2') return { attack: 1.18, concede: 1.14 };
+  return { attack: 1.04, concede: 0.98 };
+}
+
+function pressTempoMod() {
+  const press = document.getElementById('pressSelect').value;
+  const tempo = document.getElementById('tempoSelect').value;
+  const pMod = press === 'HIGH' ? { atk: 1.12, def: 1.14, stam: 1.4 } : press === 'LOW' ? { atk: 0.92, def: 0.88, stam: 0.75 } : { atk: 1.0, def: 1.0, stam: 1.0 };
+  const tMod = tempo === 'FAST' ? { atk: 1.14, def: 1.12, stam: 1.35 } : tempo === 'SLOW' ? { atk: 0.9, def: 0.86, stam: 0.7 } : { atk: 1.0, def: 1.0, stam: 1.0 };
+  return { atk: pMod.atk * tMod.atk, def: pMod.def * tMod.def, stam: pMod.stam * tMod.stam };
+}
+
+function openHalftimeModal() {
+  stopLocalTimer();
+  const isHome = localMatch.homeId === myTeamId;
+  const myG = isHome ? localMatch.homeScore : localMatch.awayScore;
+  const oppG = isHome ? localMatch.awayScore : localMatch.homeScore;
+  document.getElementById('halftimeTitle').textContent =
+    myG > oppG ? `${myG}-${oppG} öndeyiz — devre arası konuşması:` : myG < oppG ? `${myG}-${oppG} gerideyiz — devre arası konuşması:` : `${myG}-${oppG} eşitlik — devre arası konuşması:`;
+
+  const opts = [
+    { label: 'Bunu elimizden kaçırmayın! (Morale +7, Hücum +)', m: 7, atk: 1.14, def: 1.08 },
+    { label: 'Daha fazla çaba gösterin! (Morale +5, Pres +)', m: 5, atk: 1.1, def: 1.1 },
+    { label: 'Baskıyı unutun, kendi oyununuza bakın. (Morale +6, Defans +)', m: 6, atk: 0.96, def: 0.86 }
+  ];
+  const box = document.getElementById('halftimeOptions');
+  box.innerHTML = '';
+  opts.forEach((o) => {
+    const b = document.createElement('button');
+    b.className = 'btn btn-accent';
+    b.textContent = o.label;
+    b.onclick = () => {
+      morale = Math.min(100, morale + o.m);
+      shoutBoost = { attack: o.atk, concede: o.def };
+      localMatch.events.unshift({ minute: 45, type: 'HT', text: `45' Devre arası: ${o.label.split(' (')[0]}` });
+      halftimeModal.classList.add('hidden');
+      renderMyMatchUI();
+      startLocalTimer();
+    };
+    box.appendChild(b);
+  });
+  halftimeModal.classList.remove('hidden');
 }
 
 function stepLocalMatch() {
@@ -146,12 +227,26 @@ function stepLocalMatch() {
   const awaySquad = currentRoom.squads[localMatch.awayId] || [];
 
   localMatch.minute = Math.min(90, (localMatch.minute || 0) + 2);
+  if (localMatch.minute === 46 && halftimeDoneForMatch !== `${localMatch.weekNum}_${localMatch.id}`) {
+    halftimeDoneForMatch = `${localMatch.weekNum}_${localMatch.id}`;
+    openHalftimeModal();
+    return;
+  }
+
   const hMod = mentalityMod(localMatch.homeMentality || 'BALANCED');
   const aMod = mentalityMod(localMatch.awayMentality || 'BALANCED');
+  const fMod = formationMod(document.getElementById('formationSelect').value);
+  const ptMod = pressTempoMod();
   const isHomeMine = localMatch.homeId === myTeamId;
 
-  const myAtk = (isHomeMine ? hMod.attack : aMod.attack) * shoutBoost.attack * (0.85 + morale / 350);
-  const myDef = (isHomeMine ? hMod.concede : aMod.concede) * shoutBoost.concede;
+  const mySquad = currentRoom.squads[myTeamId] || [];
+  for (const p of mySquad.slice(0, 11)) {
+    p.stamina = Math.max(25, (p.stamina ?? 100) - 1.2 * ptMod.stam);
+  }
+
+  const redPenalty = Math.max(0.65, 1 - redCardsInMatch * 0.18);
+  const myAtk = (isHomeMine ? hMod.attack : aMod.attack) * fMod.attack * ptMod.atk * shoutBoost.attack * redPenalty * (0.85 + morale / 350);
+  const myDef = (isHomeMine ? hMod.concede : aMod.concede) * fMod.concede * ptMod.def * shoutBoost.concede / redPenalty;
   const oppAtk = isHomeMine ? aMod.attack : hMod.attack;
   const oppDef = isHomeMine ? aMod.concede : hMod.concede;
 
@@ -192,23 +287,35 @@ function stepLocalMatch() {
     }
   }
 
-  if (Math.random() < 0.05) {
-    const side = Math.random() < 0.5 ? 'home' : 'away';
-    const p = pickCardPlayer(side === 'home' ? homeSquad : awaySquad);
-    localMatch.events.unshift({
-      minute: localMatch.minute,
-      type: 'CARD',
-      text: `${localMatch.minute}' Sarı kart: ${p?.name || 'Oyuncu'} (${side === 'home' ? homeTeam?.short : awayTeam?.short})`
-    });
+  // Sakatlık / Kırmızı Kart riski
+  if (Math.random() < 0.014) {
+    const target = mySquad[Math.floor(Math.random() * Math.min(11, mySquad.length))];
+    if (target) {
+      if (Math.random() < 0.55) {
+        target.injuredWeeks = 1;
+        localMatch.events.unshift({ minute: localMatch.minute, type: 'INJ', text: `${localMatch.minute}' SAKATLIK: ${target.name} (1 hafta)` });
+      } else {
+        target.bannedWeeks = 1;
+        redCardsInMatch += 1;
+        localMatch.events.unshift({ minute: localMatch.minute, type: 'RED', text: `${localMatch.minute}' KIRMIZI KART: ${target.name} (1 maç ceza)` });
+      }
+    }
   }
 
-  localMatch.events = localMatch.events.slice(0, 16);
+  localMatch.events = localMatch.events.slice(0, 18);
   renderMyMatchUI();
 
   if (localMatch.minute >= 90) {
     stopLocalTimer();
     localMatch.played = true;
-    ws.send(JSON.stringify({ type: 'submit_my_match', week: localMatch.weekNum, match: localMatch }));
+    const squadUpdates = mySquad.map((p) => ({
+      id: p.id,
+      stamina: p.stamina,
+      injuredWeeks: p.injuredWeeks || 0,
+      bannedWeeks: p.bannedWeeks || 0,
+      rating: p.rating || 6.5
+    }));
+    ws.send(JSON.stringify({ type: 'submit_my_match', week: localMatch.weekNum, match: localMatch, squadUpdates }));
   }
 }
 
@@ -235,12 +342,24 @@ function populateSubSelects() {
   const squad = currentRoom.squads[myTeamId] || [];
   const outSel = document.getElementById('subOutSelect');
   const inSel = document.getElementById('subInSelect');
-  outSel.innerHTML = squad.slice(0, 11).map((p) => `<option value="${p.id}">Çıkan: ${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
-  inSel.innerHTML = squad.slice(11).map((p) => `<option value="${p.id}">Giren: ${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
-  if (!inSel.innerHTML) {
-    inSel.innerHTML = squad.map((p) => `<option value="${p.id}">Giren: ${p.name} (${p.pos} · ${p.ovr})</option>`).join('');
-  }
+  outSel.innerHTML = squad
+    .slice(0, 11)
+    .map((p) => `<option value="${p.id}">Çıkan: ${p.name} (${p.pos} · Kond ${Math.round(p.stamina ?? 100)}%)</option>`)
+    .join('');
+  inSel.innerHTML = squad
+    .slice(11)
+    .filter((p) => (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0)
+    .map((p) => `<option value="${p.id}">Giren: ${p.name} (${p.pos} · ${p.ovr})</option>`)
+    .join('');
   document.getElementById('subInfo').textContent = `Kalan değişiklik hakkı: ${subsLeft}`;
+
+  document.getElementById('ratingsList').innerHTML = squad
+    .slice(0, 11)
+    .map((p) => {
+      const tag = p.injuredWeeks ? ' [SAK]' : p.bannedWeeks ? ' [CEZ]' : '';
+      return `<div class="rating-row"><span>${p.name}${tag}</span><strong>${(p.rating ?? 6.5).toFixed(1)} · ${Math.round(p.stamina ?? 100)}%</strong></div>`;
+    })
+    .join('');
 }
 
 function renderMyMatchUI() {
@@ -248,6 +367,9 @@ function renderMyMatchUI() {
   const teamMap = Object.fromEntries((currentRoom.teams || teamsCache).map((t) => [t.id, t]));
   const h = teamMap[localMatch.homeId];
   const a = teamMap[localMatch.awayId];
+
+  applyTeamLogo(document.getElementById('homeLogo'), localMatch.homeId);
+  applyTeamLogo(document.getElementById('awayLogo'), localMatch.awayId);
 
   document.getElementById('myMatchTitle').textContent = `Hafta ${localMatch.weekNum} — Senin Maçın`;
   document.getElementById('homeName').textContent = h?.name || localMatch.homeId;
@@ -338,11 +460,14 @@ function renderCareer(room) {
   document.getElementById('careerNav').classList.remove('hidden');
   document.getElementById('draftView').classList.add('hidden');
   document.getElementById('weekBadge').innerHTML = `Hafta: <strong>${Math.min(34, room.currentWeek)} / 34</strong>`;
+  const budget = room.budgets?.[myTeamId] ?? 0;
+  document.getElementById('budgetBadge').textContent = `Bütçe: €${budget}M`;
 
   const { weekNum, match, alreadyPlayed } = getMyWeekMatch(room);
   if (match && (!localMatch || localMatch.id !== match.id || localMatch.weekNum !== weekNum || alreadyPlayed)) {
     stopLocalTimer();
     subsLeft = 5;
+    redCardsInMatch = 0;
     shoutBoost = { attack: 1.0, concede: 1.0 };
     localMatch = {
       ...match,
@@ -360,25 +485,26 @@ function renderCareer(room) {
   renderMyMatchUI();
 
   document.getElementById('standingsBody').innerHTML = (room.standings || [])
-    .map(
-      (s, i) => `
-      <tr>
+    .map((s, i) => {
+      const cls = i < 4 ? 'ucl-row' : i >= 15 ? 'rel-row' : '';
+      return `<tr class="${cls}">
         <td>${i + 1}</td><td>${s.name}</td><td>${s.played}</td><td>${s.won}</td>
         <td>${s.drawn}</td><td>${s.lost}</td><td>${s.gf}</td><td>${s.ga}</td><td>${s.gd}</td><td><strong>${s.pts}</strong></td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
   document.getElementById('marketList').innerHTML = (room.market || [])
     .map((p) => {
       const nextBid = p.highestBid + 2;
+      const canBid = nextBid <= budget;
       return `
         <div class="market-item">
           <div>
             <strong>${p.name}</strong> <span class="muted">(${p.pos} · ${p.ovr})</span>
             <div class="muted">€${p.highestBid}M ${p.highestBidderName ? '· ' + p.highestBidderName : ''}</div>
           </div>
-          <button class="btn btn-ghost" onclick="placeBid('${p.id}', ${nextBid})">+€2M</button>
+          <button class="btn btn-ghost" ${canBid ? '' : 'disabled'} onclick="placeBid('${p.id}', ${nextBid})">+€2M</button>
         </div>`;
     })
     .join('');
@@ -388,6 +514,15 @@ function renderCareer(room) {
     .join('');
 }
 
+function startDraftCountdown(deadline) {
+  if (draftTimerInterval) clearInterval(draftTimerInterval);
+  const badge = document.getElementById('draftTimerBadge');
+  draftTimerInterval = setInterval(() => {
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    badge.textContent = `${left}s`;
+  }, 500);
+}
+
 function renderDraft(room) {
   document.getElementById('careerView').classList.add('hidden');
   document.getElementById('careerNav').classList.add('hidden');
@@ -395,16 +530,20 @@ function renderDraft(room) {
   document.getElementById('weekBadge').textContent = 'DRAFT MODU';
 
   const d = room.draft;
+  startDraftCountdown(d.phaseDeadline || Date.now() + 60000);
   const label = d.phase === 'DONE' ? 'Tamamlandı' : d.phase === 'PROTECT' ? 'Koruma Seçimi' : 'Takas Seçimi';
   document.getElementById('draftStatusBadge').textContent = `Tur ${d.round} / ${d.maxRounds} — ${label}`;
+  document.getElementById('draftSummaryBanner').textContent = d.lastSwapSummary || '';
 
+  const myProt = d.protectedByRound?.[d.round]?.[myClientId];
   document.getElementById('draftBoards').innerHTML = (d.slots || [])
     .map((slot) => {
       const isMine = slot.clientId === myClientId;
       const rows = (slot.squad || [])
         .map((p) => {
           let btn = '';
-          if (d.phase === 'PROTECT' && isMine) btn = `<button class="btn btn-accent" onclick="draftProtect('${p.id}')">Koru</button>`;
+          if (isMine && myProt === p.id) btn = '<span class="pill">KORUNDU</span>';
+          else if (d.phase === 'PROTECT' && isMine) btn = `<button class="btn btn-accent" onclick="draftProtect('${p.id}')">Koru</button>`;
           else if (d.phase === 'PICK' && !isMine) btn = `<button class="btn btn-primary" onclick="draftPick('${p.id}')">Al</button>`;
           return `<div class="squad-row"><span><strong>${p.name}</strong> <span class="muted">(${p.pos} · ${p.ovr})</span></span>${btn}</div>`;
         })
