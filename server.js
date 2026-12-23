@@ -31,6 +31,10 @@ const SUPER_LIG_TEAMS = [
   { id: 'HAT', name: 'Hatayspor', short: 'HAT', power: 74 }
 ];
 
+const DERBY_PAIRS = new Set([
+  'GS|FB', 'FB|GS', 'GS|BJK', 'BJK|GS', 'FB|BJK', 'BJK|FB', 'TS|FB', 'FB|TS', 'TS|GS', 'GS|TS'
+]);
+
 const SQUAD_TEMPLATES = {
   GS: [
     { name: 'Fernando Muslera', pos: 'KL', ovr: 84 },
@@ -117,7 +121,11 @@ function buildSquad(teamId, teamName) {
     id: `${teamId}_${i + 1}_${crypto.randomBytes(2).toString('hex')}`,
     name: p.name,
     pos: p.pos,
-    ovr: p.ovr
+    ovr: p.ovr,
+    stamina: 100,
+    injuredWeeks: 0,
+    bannedWeeks: 0,
+    rating: 6.5
   }));
 }
 
@@ -228,18 +236,22 @@ function createDraftState() {
     maxRounds: 3,
     round: 1,
     phase: 'PROTECT',
+    phaseDeadline: Date.now() + 60000,
     slots: [],
     protectedByRound: {},
     picksByRound: {},
-    history: []
+    history: [],
+    lastSwapSummary: ''
   };
 }
 
 function createRoom(code, mode) {
   const cleanMode = mode === 'DRAFT' ? 'DRAFT' : 'CAREER';
   const squads = {};
+  const budgets = {};
   for (const t of SUPER_LIG_TEAMS) {
     squads[t.id] = buildSquad(t.id, t.name);
+    budgets[t.id] = t.power >= 84 ? 65 : t.power >= 80 ? 45 : 30;
   }
 
   const room = {
@@ -249,25 +261,27 @@ function createRoom(code, mode) {
     players: {},
     lockedTeams: {},
     squads,
+    budgets,
     schedule: generateRoundRobin34(SUPER_LIG_TEAMS),
     currentWeek: 1,
     standings: createInitialStandings(),
     market: MARKET_PLAYERS.map((p) => ({
       ...p,
       highestBid: p.value,
-      highestBidderName: null
+      highestBidderName: null,
+      highestBidderTeamId: null
     })),
     feed: [
       {
         time: 'LOBİ',
         text:
           cleanMode === 'DRAFT'
-            ? `Draft odası ${code} açıldı (Maks. 2 kişi, 3 tur takas + koruma hakkı).`
-            : `Kariyer odası ${code} açıldı. Hafta başladığında diğer 8 maç canlı akar ve goller sağ altta bildirim düşer.`
+            ? `Draft odası ${code} açıldı (Maks. 2 kişi, 60sn tur sayacı, 3 tur takas + koruma).`
+            : `Kariyer odası ${code} açıldı. Derbi bildirimleri altın çerçeveli, bütçeler ve sakatlık/ceza sistemi aktif.`
       }
     ],
     weekProgress: {},
-    bgMatchesState: {}, // { [week]: { [matchId]: liveObj } }
+    bgMatchesState: {},
     draft: createDraftState()
   };
 
@@ -279,30 +293,18 @@ function pushFeed(room, text) {
   const now = new Date();
   const time = now.toTimeString().slice(0, 5);
   room.feed.unshift({ time, text });
-  room.feed = room.feed.slice(0, 35);
-}
-
-function mentalityModifier(m) {
-  if (m === 'OFFENSIVE') return { attack: 1.38, concede: 1.32 };
-  if (m === 'DEFENSIVE') return { attack: 0.72, concede: 0.68 };
-  return { attack: 1.0, concede: 1.0 };
+  room.feed = room.feed.slice(0, 45);
 }
 
 function pickScorer(squad) {
-  const outfield = squad.filter((p) => p.pos !== 'KL');
-  const pool = outfield.length ? outfield : squad;
+  const available = squad.filter((p) => p.pos !== 'KL' && (p.injuredWeeks || 0) === 0 && (p.bannedWeeks || 0) === 0);
+  const pool = available.length ? available : squad;
   const weighted = [];
   for (const p of pool) {
     const w = p.pos === 'FV' ? 5 : p.pos === 'OS' ? 3 : 1;
     for (let i = 0; i < w; i++) weighted.push(p);
   }
   return weighted[Math.floor(Math.random() * weighted.length)];
-}
-
-function pickCardPlayer(squad) {
-  const pool = squad.filter((p) => p.pos !== 'KL');
-  const list = pool.length ? pool : squad;
-  return list[Math.floor(Math.random() * list.length)];
 }
 
 function broadcastRoom(room, payload) {
@@ -339,6 +341,16 @@ function applyMatchToStandings(room, m) {
     as.drawn += 1;
     hs.pts += 1;
     as.pts += 1;
+  }
+}
+
+function tickFitnessAfterWeek(room) {
+  for (const teamId of Object.keys(room.squads)) {
+    for (const p of room.squads[teamId]) {
+      if (p.injuredWeeks > 0) p.injuredWeeks -= 1;
+      if (p.bannedWeeks > 0) p.bannedWeeks -= 1;
+      p.stamina = Math.min(100, (p.stamina ?? 100) + 22);
+    }
   }
 }
 
@@ -391,6 +403,7 @@ function ensureBackgroundWeekSim(room, weekNum) {
       live.minute = Math.min(90, live.minute + 3);
       const hTeam = SUPER_LIG_TEAMS.find((t) => t.id === live.homeId);
       const aTeam = SUPER_LIG_TEAMS.find((t) => t.id === live.awayId);
+      const isDerby = DERBY_PAIRS.has(`${live.homeId}|${live.awayId}`);
       const hSquad = r.squads[live.homeId] || [];
       const aSquad = r.squads[live.awayId] || [];
       const hPow = (hTeam?.power || 78) / 80;
@@ -406,6 +419,7 @@ function ensureBackgroundWeekSim(room, weekNum) {
           broadcastRoom(r, {
             type: 'goal_toast',
             week: weekNum,
+            isDerby,
             matchLabel: `${hTeam?.short} ${live.homeScore}-${live.awayScore} ${aTeam?.short}`,
             scorer: scorer?.name || 'Oyuncu',
             minute: live.minute,
@@ -424,6 +438,7 @@ function ensureBackgroundWeekSim(room, weekNum) {
           broadcastRoom(r, {
             type: 'goal_toast',
             week: weekNum,
+            isDerby,
             matchLabel: `${hTeam?.short} ${live.homeScore}-${live.awayScore} ${aTeam?.short}`,
             scorer: scorer?.name || 'Oyuncu',
             minute: live.minute,
@@ -457,10 +472,23 @@ function finalizeWeekIfReady(room, weekNum) {
   if (allDone) {
     weekObj.completed = true;
     weekObj.matches = weekObj.matches.map((m) => prog[m.id]);
+    let topMatch = weekObj.matches[0];
+    let topGoals = -1;
     for (const m of weekObj.matches) {
       applyMatchToStandings(room, m);
+      const g = (m.homeScore || 0) + (m.awayScore || 0);
+      if (g > topGoals) {
+        topGoals = g;
+        topMatch = m;
+      }
     }
-    pushFeed(room, `Hafta ${weekNum}/34 tamamlandı — tüm 9 maç puan durumuna işlendi.`);
+    tickFitnessAfterWeek(room);
+    const hT = SUPER_LIG_TEAMS.find((t) => t.id === topMatch.homeId);
+    const aT = SUPER_LIG_TEAMS.find((t) => t.id === topMatch.awayId);
+    pushFeed(
+      room,
+      `Hafta ${weekNum}/34 Özeti: Haftanın maçı ${hT?.short} ${topMatch.homeScore}-${topMatch.awayScore} ${aT?.short} (${topGoals} gol).`
+    );
     room.currentWeek = Math.min(35, weekNum + 1);
     if (room.currentWeek <= 34) {
       ensureBackgroundWeekSim(room, room.currentWeek);
@@ -483,6 +511,7 @@ function serializeRoom(room) {
     lockedTeams: room.lockedTeams,
     teams: SUPER_LIG_TEAMS,
     squads: room.squads,
+    budgets: room.budgets,
     schedule: room.schedule,
     weekProgress: room.weekProgress,
     standings: standingsArray,
@@ -524,6 +553,7 @@ function resolveDraftRound(room) {
   const playerFromB = squadB.find((x) => x.id === pickAId) || null;
   const playerFromA = squadA.find((x) => x.id === pickBId) || null;
   const parts = [];
+  let ovrDelta = 0;
 
   if (playerFromB) {
     if (protBId && playerFromB.id === protBId) {
@@ -531,7 +561,8 @@ function resolveDraftRound(room) {
     } else {
       room.squads[pB.teamId] = squadB.filter((x) => x.id !== playerFromB.id);
       room.squads[pA.teamId].push(playerFromB);
-      parts.push(`Tur ${r}: ${playerFromB.name}, ${pB.name} -> ${pA.name} takımına geçti.`);
+      ovrDelta += playerFromB.ovr || 78;
+      parts.push(`Tur ${r}: ${playerFromB.name} (${playerFromB.ovr}), ${pB.name} -> ${pA.name}.`);
     }
   }
 
@@ -541,18 +572,21 @@ function resolveDraftRound(room) {
     } else {
       room.squads[pA.teamId] = (room.squads[pA.teamId] || []).filter((x) => x.id !== playerFromA.id);
       room.squads[pB.teamId].push(playerFromA);
-      parts.push(`Tur ${r}: ${playerFromA.name}, ${pA.name} -> ${pB.name} takımına geçti.`);
+      ovrDelta -= playerFromA.ovr || 78;
+      parts.push(`Tur ${r}: ${playerFromA.name} (${playerFromA.ovr}), ${pA.name} -> ${pB.name}.`);
     }
   }
 
   const line = parts.join(' | ') || `Tur ${r} tamamlandı.`;
-  d.history.unshift(line);
-  pushFeed(room, line);
+  d.lastSwapSummary = `${line} (Net OVR farkı: ${ovrDelta >= 0 ? '+' : ''}${ovrDelta})`;
+  d.history.unshift(d.lastSwapSummary);
+  pushFeed(room, d.lastSwapSummary);
 
   if (r >= d.maxRounds) d.phase = 'DONE';
   else {
     d.round = r + 1;
     d.phase = 'PROTECT';
+    d.phaseDeadline = Date.now() + 60000;
   }
   syncDraftSlots(room);
 }
@@ -628,6 +662,19 @@ wss.on('connection', (ws) => {
 
       room.weekProgress[weekNum][msg.match.id] = { ...msg.match, played: true };
 
+      if (msg.squadUpdates && ws.meta.teamId && room.squads[ws.meta.teamId]) {
+        const updMap = Object.fromEntries(msg.squadUpdates.map((u) => [u.id, u]));
+        for (const p of room.squads[ws.meta.teamId]) {
+          if (updMap[p.id]) {
+            p.stamina = updMap[p.id].stamina ?? p.stamina;
+            p.injuredWeeks = updMap[p.id].injuredWeeks ?? p.injuredWeeks;
+            p.bannedWeeks = updMap[p.id].bannedWeeks ?? p.bannedWeeks;
+            p.rating = updMap[p.id].rating ?? p.rating;
+          }
+        }
+      }
+
+      const isDerby = DERBY_PAIRS.has(`${msg.match.homeId}|${msg.match.awayId}`);
       const goalEvents = (msg.match.events || []).filter((e) => e.type === 'GOAL');
       for (const ge of goalEvents) {
         const homeTeam = SUPER_LIG_TEAMS.find((t) => t.id === msg.match.homeId);
@@ -635,6 +682,7 @@ wss.on('connection', (ws) => {
         broadcastRoom(room, {
           type: 'goal_toast',
           week: weekNum,
+          isDerby,
           matchLabel: `${homeTeam?.short} ${msg.match.homeScore}-${msg.match.awayScore} ${awayTeam?.short}`,
           scorer: ge.player,
           minute: ge.minute,
@@ -652,10 +700,12 @@ wss.on('connection', (ws) => {
       if (room.mode !== 'CAREER') return;
       const p = room.market.find((x) => x.id === msg.playerId);
       const amount = Number(msg.amount);
-      if (!p || !Number.isFinite(amount) || amount <= p.highestBid) return;
+      const budget = room.budgets[ws.meta.teamId] ?? 0;
+      if (!p || !Number.isFinite(amount) || amount <= p.highestBid || amount > budget) return;
       p.highestBid = amount;
       p.highestBidderName = ws.meta.name;
-      pushFeed(room, `${ws.meta.name}, ${p.name} için €${amount}M teklif verdi.`);
+      p.highestBidderTeamId = ws.meta.teamId;
+      pushFeed(room, `${ws.meta.name}, ${p.name} için €${amount}M teklif verdi (Bütçe: €${budget}M).`);
       broadcastRoom(room, { type: 'room_sync', room: serializeRoom(room) });
       return;
     }
@@ -671,6 +721,7 @@ wss.on('connection', (ws) => {
       pushFeed(room, `${ws.meta.name}, Tur ${r} için 1 oyuncusunu koruma altına aldı.`);
       if (players.length >= 2 && players.every((p) => d.protectedByRound[r][p.id])) {
         d.phase = 'PICK';
+        d.phaseDeadline = Date.now() + 60000;
         pushFeed(room, `Tur ${r} koruma bitti — şimdi rakibin kadrosundan 1 oyuncu seç!`);
       }
       syncDraftSlots(room);
@@ -709,5 +760,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`WLF Career & Draft Online v5 running on http://localhost:${PORT}`);
+  console.log(`WLF Career & Draft Online v6 running on http://localhost:${PORT}`);
 });

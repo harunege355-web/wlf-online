@@ -1,7 +1,7 @@
 {
   "name": "wlf-online",
-  "version": "5.0.0",
-  "description": "WLF Career & Draft Online v5 - Separate menus, live background goal toasts, pre-match pundit Q&A, touchline shouts, substitutions, goal animations",
+  "version": "6.0.0",
+  "description": "WLF Career & Draft Online v6 - FM & WLF edition: 45' halftime talk, formations, press/tempo, stamina, injuries/bans, player ratings, budgets, derby toasts, draft timer, sound FX",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
