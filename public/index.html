@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>WLF Career Online — beIN Yayın &amp; Transfer Stüdyosu</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="box">
+    <div class="err-banner" id="errBanner"></div>
+
+    <div class="glass career-setup solo-screen" id="careerSetup">
+      <div class="setup-card">
+        <div class="spot-kicker">ONLINE KARİYER ODASI</div>
+        <h1 class="setup-title">Oda Kodu &amp; Takım Seç</h1>
+        <div class="muted">Arkadaşınla aynı oda kodunu gir. Seçilen takım odada kilitlenir, transferler canlı senkronize olur, aynı haftada eşleşirseniz canlı derbi başlar.</div>
+        <div class="btns setup-actions">
+          <input type="text" id="roomInput" placeholder="Oda kodu (ör: SUPER26)" maxlength="12">
+          <select id="teamSelect"></select>
+          <button type="button" class="on" id="startCareerBtn" disabled>Odaya Gir &amp; Başlat</button>
+        </div>
+        <div class="muted" id="lobbyHint">Sunucu bağlantısı bekleniyor...</div>
+      </div>
+    </div>
+
+    <div class="app-shell hidden" id="appShell">
+      <div class="glass topbar">
+        <div class="brand">
+          <span class="badge">WLF ONLINE</span>
+          <span class="chip">Oda: <b id="roomChip">-</b></span>
+          <span class="chip">Kulüp: <b id="clubChip">-</b></span>
+          <span class="chip">Bütçe: <b id="budget">€0</b></span>
+          <span class="chip">Oyuncu: <b id="onlineCount">1</b></span>
+          <span class="chip" id="status">Bağlı</span>
+        </div>
+        <div class="nav">
+          <button type="button" class="tab-on" id="nav-match" data-tab="match">Maç Merkezi</button>
+          <button type="button" id="nav-tactics" data-tab="tactics">Taktik &amp; Kadro</button>
+          <button type="button" id="nav-transfer" data-tab="transfer">Transfer &amp; Pazarlık</button>
+          <button type="button" id="nav-league" data-tab="league">Lig</button>
+          <button type="button" id="changeTeamBtn">Odadan Çık</button>
+        </div>
+      </div>
+
+      <section id="tab-match" class="tab show">
+        <div class="grid-2">
+          <div class="glass broadcast">
+            <div class="muted" id="weekTxt">Hafta 1 · İç Saha</div>
+            <div class="bein-wrap">
+              <div class="bein-strip">
+                <span id="venueTag">beIN · SÜPER LİG · İÇ SAHA</span>
+                <span>ONLINE · HD</span>
+              </div>
+              <div class="bein-bug">
+                <div class="bein-side home">
+                  <div class="crest gs" id="homeCrestBadge">EV</div>
+                  <span id="homeName">Ev Sahibi</span>
+                  <span class="bein-code" id="homeCode">EV</span>
+                </div>
+                <div class="bein-center">
+                  <div class="bein-score" id="score">0 - 0</div>
+                  <div class="bein-clock"><span class="dot"></span><span id="clock">00' · İY</span></div>
+                </div>
+                <div class="bein-side away">
+                  <span class="bein-code" id="awayCode">DP</span>
+                  <span id="awayName">Deplasman</span>
+                  <div class="crest opp" id="awayCrestBadge">DP</div>
+                </div>
+              </div>
+              <div class="bein-ticker" id="beinTicker">ONLINE ODA HAZIR</div>
+            </div>
+
+            <div class="bar-track"><div class="bar-fill" id="bar"></div></div>
+
+            <div class="momentum">
+              <div class="row muted"><span id="momHomeLabel">Ev Baskı</span><span id="momTxt">50% - 50%</span><span>Deplasman</span></div>
+              <div class="mom-bar">
+                <div class="mom-home" id="momHome"></div>
+                <div class="mom-away" id="momAway"></div>
+              </div>
+            </div>
+
+            <div class="btns">
+              <button type="button" class="on" id="playBtn">Başlat</button>
+              <button type="button" id="finishBtn">Anında Bitir</button>
+              <button type="button" id="nextBtn">Sonraki Hafta</button>
+            </div>
+
+            <div class="sub-box">
+              <div class="row">
+                <strong>Kenar Talimatları (Canlı Derbi &amp; Maç)</strong>
+                <span class="muted">Anlık etki eder</span>
+              </div>
+              <div class="btns">
+                <button type="button" data-ment="attack">Hücum</button>
+                <button type="button" data-ment="balanced">Dengeli</button>
+                <button type="button" data-ment="defend">Savunma</button>
+                <button type="button" id="pressBoostBtn">Ateşle (Pres +35)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass panel-pad">
+            <strong>Canlı Oda &amp; Maç Akışı</strong>
+            <div class="feed" id="feed"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-tactics" class="tab glass panel-pad">
+        <h3>Kadro</h3>
+        <div class="squad-grid" id="squadBox"></div>
+      </section>
+
+      <section id="tab-transfer" class="tab glass panel-pad">
+        <h3>Ortak Transfer Pazarı</h3>
+        <div class="sub-box" id="negoDesk"></div>
+        <div class="feed" id="marketBox"></div>
+      </section>
+
+      <section id="tab-league" class="tab glass panel-pad">
+        <h3>Puan Durumu</h3>
+        <table>
+          <thead><tr><th>Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>P</th></tr></thead>
+          <tbody id="leagueBox"></tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
