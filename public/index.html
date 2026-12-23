@@ -1,1 +1,126 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WLF Career &amp; Draft Online</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="lobbyModal" class="lobby-backdrop">
+    <div class="lobby-card">
+      <div class="eyebrow">MOD SEÇİMİ</div>
+      <h1>Hangi Modu Oynuyorsunuz?</h1>
+      <p class="muted">
+        <strong>Kariyer:</strong> 18 Süper Lig takımı, 34 hafta senkronize fikstür, golcü isimleri ve puan durumu.<br />
+        <strong>Draft:</strong> Maks. 2 kişilik online oda, puan durumu yok, 3 tur koruma + oyuncu takası.
+      </p>
 
+      <div class="mode-switch">
+        <button id="modeCareerBtn" class="btn btn-mode active" type="button">Kariyer (34 Hafta)</button>
+        <button id="modeDraftBtn" class="btn btn-mode" type="button">Draft (2 Kişi Takas)</button>
+      </div>
+
+      <div class="form-grid">
+        <input id="playerNameInput" type="text" placeholder="Menajer adın (ör: Harun)" maxlength="20" />
+        <input id="roomCodeInput" type="text" placeholder="Oda kodu (ör: LIG34)" maxlength="16" />
+        <select id="teamSelect">
+          <option value="">Takım seçin...</option>
+        </select>
+      </div>
+
+      <button id="joinBtn" class="btn btn-primary" disabled>Odaya Gir</button>
+      <div id="connStatus" class="status-line">Sunucu bağlantısı bekleniyor...</div>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge-live">ONLINE</span>
+      <strong id="hudMode">WLF</strong>
+      <span>Oda: <strong id="hudRoom">-</strong></span>
+      <span>Oyuncu: <strong id="hudPlayers">0</strong></span>
+    </div>
+    <div class="room-meta">
+      <span id="weekBadge">Hafta: <strong>1 / 34</strong></span>
+      <button id="startWeekBtn" class="btn btn-accent">Haftayı Başlat (9 Maç)</button>
+    </div>
+  </header>
+
+  <main id="careerView" class="layout">
+    <section class="card">
+      <div class="section-head">
+        <h2 id="liveWeekTitle">Hafta 1 — Senkronize Maçlar</h2>
+        <div class="tactics-inline">
+          <button class="btn btn-ghost" data-mentality="DEFENSIVE">Defansif</button>
+          <button class="btn btn-ghost active" data-mentality="BALANCED">Dengeli</button>
+          <button class="btn btn-ghost" data-mentality="OFFENSIVE">Hücum</button>
+        </div>
+      </div>
+      <div id="matchesGrid" class="matches-grid"></div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="card">
+        <h3>Süper Lig Puan Durumu</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Takım</th>
+                <th>O</th>
+                <th>G</th>
+                <th>B</th>
+                <th>M</th>
+                <th>AV</th>
+                <th>P</th>
+              </tr>
+            </thead>
+            <tbody id="standingsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>Transfer Pazarı</h3>
+        <div id="marketList" class="market-list"></div>
+      </section>
+
+      <section class="card">
+        <h3>Oda Logları</h3>
+        <ul id="feedList" class="feed-list"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <main id="draftView" class="layout hidden">
+    <section class="card">
+      <div class="section-head">
+        <h2>Online Draft Takas (3 Tur · Puan Durumu Yok)</h2>
+        <span id="draftStatusBadge" class="pill">Tur 1 / 3 — Koruma</span>
+      </div>
+      <p class="muted">
+        Her tur önce kendi kadrosundan <strong>1 oyuncu koru</strong> (rakip o oyuncuyu alırsa turu boş geçer),
+        ardından rakibin kadrosundan <strong>1 oyuncu seç</strong>.
+      </p>
+
+      <div id="draftBoards" class="draft-grid"></div>
+
+      <div class="events-box">
+        <h3>Draft Geçmişi</h3>
+        <ul id="draftHistory" class="feed-list"></ul>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="card">
+        <h3>Oda Logları</h3>
+        <ul id="draftFeedList" class="feed-list"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
